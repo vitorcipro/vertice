@@ -34,6 +34,9 @@ interface PerfilProps {
   catalogoJogos: any[];
   timeline: any[];
   especialistas: any[];
+  divergencias?: any[];
+  profissionaisVinculados?: any[];
+  todosProfissionais?: any[];
   usuarioAtualId: string;
 }
 
@@ -44,6 +47,18 @@ function calcularIdade(dataNasc: string): number {
   const m = hoje.getMonth() - nasc.getMonth();
   if (m < 0 || (m === 0 && hoje.getDate() < nasc.getDate())) idade--;
   return Math.max(0, idade);
+}
+
+function formatarTextoIa(texto: string) {
+  if (!texto) return null;
+  const limpo = texto.replace(/\s*---\s*/g, "\n").replace(/#{1,4}\s*/g, "");
+  const partes = limpo.split(/(\*\*[^*]+\*\*)/g);
+  return partes.map((parte, i) => {
+    if (parte.startsWith("**") && parte.endsWith("**")) {
+      return <strong key={i} className="font-bold text-[#1F3F7A]">{parte.slice(2, -2)}</strong>;
+    }
+    return <span key={i}>{parte}</span>;
+  });
 }
 
 const SUPORTE_LABELS: Record<string, string> = {
@@ -64,6 +79,9 @@ export function PerfilCriancaClient({
   catalogoJogos,
   timeline,
   especialistas,
+  divergencias = [],
+  profissionaisVinculados = [],
+  todosProfissionais = [],
   usuarioAtualId,
 }: PerfilProps) {
   const router = useRouter();
@@ -76,12 +94,22 @@ export function PerfilCriancaClient({
   const [abaAtiva, setAbaAtiva] = useState<"logs" | "relatos" | "atividades" | "jogos" | "registros">(initialAba);
   const [subAbaAtiv, setSubAbaAtiv] = useState<"rotina" | "bncc">(subParam === "bncc" ? "bncc" : "rotina");
   const [modalRelatorioEsp, setModalRelatorioEsp] = useState<any | null>(null);
+  const [divParaResolver, setDivParaResolver] = useState<any | null>(null);
+  const [notaResolucao, setNotaResolucao] = useState("");
+  const [categoriaResolucao, setCategoriaResolucao] = useState("Alinhamento com Família e Escola");
+  const divergenciasAbertas = (divergencias || []).filter(
+    (d) => d.status === "aberta" || d.status === "em_analise"
+  );
 
   // Modais funcionais
   const [modalEditar, setModalEditar] = useState(false);
   const [modalRelato, setModalRelato] = useState(false);
   const [modalMeta, setModalMeta] = useState(false);
   const [modalJogo, setModalJogo] = useState(false);
+  const [modalVincularProf, setModalVincularProf] = useState(false);
+  const [profSelId, setProfSelId] = useState<string>(todosProfissionais[0]?.id || "");
+  const [profFreq, setProfFreq] = useState("1x/semana");
+  const [profFoco, setProfFoco] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -153,6 +181,123 @@ export function PerfilCriancaClient({
     caa: Boolean(aluno.usa_caa),
     convite_proativo_ia: true,
   });
+
+  
+  async function handleResolverDivergencia(e: React.FormEvent) {
+    e.preventDefault();
+    if (!divParaResolver) return;
+    setSalvando(true);
+    const supabase = createVerticeBrowserClient();
+    const conduta = `[${categoriaResolucao}] ${notaResolucao.trim() || "Alinhamento clínico concluído."}`;
+
+    const { error } = await supabase
+      .from("divergencias")
+      .update({
+        status: "resolvida",
+        nota_resolucao: conduta,
+        resolvido_em: new Date().toISOString(),
+        resolvido_por: usuarioAtualId || null,
+      })
+      .eq("id", divParaResolver.id);
+
+    if (!error) {
+      const restantes = divergenciasAbertas.filter((d) => d.id !== divParaResolver.id);
+      if (restantes.length === 0) {
+        await supabase
+          .from("alunos")
+          .update({
+            possui_divergencia_ativa: false,
+            status_resumo: "Divergência alinhada pela profissional",
+            nivel_risco: "verde",
+          })
+          .eq("id", aluno.id);
+      }
+
+      await supabase.from("timeline_registros").insert({
+        aluno_id: aluno.id,
+        ator_id: usuarioAtualId || null,
+        ator_nome: "Dra. Helena Vasconcelos",
+        ambiente: "profissional",
+        tipo_evento: "divergencia_resolvida",
+        descricao: `Divergência (${divParaResolver.tipo_divergencia}) marcada como resolvida: ${conduta}`,
+      });
+
+      setDivParaResolver(null);
+      setNotaResolucao("");
+      showToast("Divergência resolvida! Removida da lista de pendências do Dashboard.");
+      router.refresh();
+    } else {
+      alert("Erro ao resolver divergência: " + error.message);
+    }
+    setSalvando(false);
+  }
+
+  async function handleAcompanharAtencao() {
+    setSalvando(true);
+    const supabase = createVerticeBrowserClient();
+    const { error } = await supabase
+      .from("alunos")
+      .update({ precisa_atencao: false, nivel_risco: "verde" })
+      .eq("id", aluno.id);
+    if (!error) {
+      await supabase.from("timeline_registros").insert({
+        aluno_id: aluno.id,
+        ator_id: usuarioAtualId || null,
+        ator_nome: "Dra. Helena Vasconcelos",
+        ambiente: "profissional",
+        tipo_evento: "alerta_revisado",
+        descricao: "Alerta de atenção revisado e plano recalibrado pela profissional responsável.",
+      });
+      showToast("Alerta de atenção marcado como acompanhado!");
+      router.refresh();
+    }
+    setSalvando(false);
+  }
+
+  
+  async function handleVincularProfNoPerfil(e: React.FormEvent) {
+    e.preventDefault();
+    if (!profSelId) return;
+    setSalvando(true);
+    const supabase = createVerticeBrowserClient();
+    const profObj = todosProfissionais.find((p) => p.id === profSelId);
+
+    const { error } = await supabase.from("aluno_profissionais").upsert(
+      {
+        aluno_id: aluno.id,
+        profissional_id: profSelId,
+        frequencia: profFreq.trim() || "1x/semana",
+        foco_atuacao: profFoco.trim() || null,
+        ativo: true,
+      },
+      { onConflict: "aluno_id,profissional_id" }
+    );
+
+    if (!error) {
+      await supabase.from("timeline_registros").insert({
+        aluno_id: aluno.id,
+        ator_id: usuarioAtualId || null,
+        ator_nome: "Dra. Helena Vasconcelos",
+        ambiente: "especialista",
+        tipo_evento: "especialista_vinculado",
+        descricao: `Vinculou ${profObj?.nome || "Profissional"} (${profObj?.especialidade || "Especialista"}) à rede terapêutica (${profFreq}).`,
+      });
+      setModalVincularProf(false);
+      setProfFoco("");
+      showToast(`${profObj?.nome || "Profissional"} vinculado(a) ao aluno!`);
+      router.refresh();
+    } else {
+      alert("Erro ao vincular: " + error.message);
+    }
+    setSalvando(false);
+  }
+
+  async function handleDesvincularProfNoPerfil(vinculoId: string) {
+    const supabase = createVerticeBrowserClient();
+    await supabase.from("aluno_profissionais").delete().eq("id", vinculoId);
+    showToast("Profissional desvinculado do aluno.");
+    router.refresh();
+  }
 
   function showToast(msg: string) {
     setFeedback(msg);
@@ -624,6 +769,62 @@ export function PerfilCriancaClient({
             </div>
           </section>
 
+          {/* Card Extra: Divergências Ativas & Alerta de Atenção (Resolução Clínica) */}
+          {(divergenciasAbertas.length > 0 || aluno.precisa_atencao) && (
+            <section className="rounded-2xl border border-amber-300 bg-amber-50/70 p-4 shadow-xs">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#916B00]">
+                  <AlertTriangle className="h-4 w-4 text-[#D04545]" />
+                  <span>Divergências Ativas para Resolução ({divergenciasAbertas.length})</span>
+                </div>
+                {aluno.precisa_atencao && (
+                  <button
+                    type="button"
+                    disabled={salvando}
+                    onClick={handleAcompanharAtencao}
+                    className="rounded-lg border border-amber-400 bg-white px-3 py-1 text-xs font-bold text-[#916B00] transition hover:bg-amber-100"
+                  >
+                    ✓ Marcar Alerta de Atenção como Acompanhado
+                  </button>
+                )}
+              </div>
+
+              {divergenciasAbertas.length > 0 && (
+                <div className="space-y-2.5">
+                  {divergenciasAbertas.map((d) => (
+                    <div
+                      key={d.id}
+                      className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-amber-200 bg-white p-3.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <span className="inline-block rounded-md bg-[#D04545] px-2 py-0.5 text-[10px] font-bold text-white">
+                          {d.tipo_divergencia}
+                        </span>
+                        <p className="text-[#363636]">{d.resumo_lado_a}</p>
+                        <p className="text-[#363636]">{d.resumo_lado_b}</p>
+                        {d.hipotese_clinica_ia && (
+                          <p className="text-[11px] text-[#3C5F6E]">
+                            <strong>Leitura IA:</strong> {d.hipotese_clinica_ia}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDivParaResolver(d);
+                          setNotaResolucao("");
+                        }}
+                        className="shrink-0 cursor-pointer rounded-xl bg-[#284C3D] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:opacity-90 active:scale-[0.98]"
+                      >
+                        ✓ Resolver Divergência
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Card 3: BLOCO DE RESUMOS — 5 ABAS IGUAIS AO FIGMA */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
             <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-100 pb-3">
@@ -649,6 +850,7 @@ export function PerfilCriancaClient({
               ))}
             </div>
 
+            <div className="vertice-scroll h-[470px] overflow-y-auto pr-2 pt-1 pb-2">
             {/* ABA 1: LOGS IA */}
             {abaAtiva === "logs" && (
               <div className="space-y-3">
@@ -676,7 +878,7 @@ export function PerfilCriancaClient({
                         Pergunta: &ldquo;{l.mensagem_usuario}&rdquo;
                       </p>
                       <p className="mt-1.5 rounded-lg bg-white p-2.5 text-xs text-slate-600">
-                        <strong>Resposta IA:</strong> {l.resposta_ia}
+                        <strong>Resposta IA:</strong> <span className="whitespace-pre-wrap">{formatarTextoIa(l.resposta_ia)}</span>
                       </p>
                     </div>
                   ))
@@ -1018,6 +1220,7 @@ export function PerfilCriancaClient({
                 )}
               </div>
             )}
+            </div>
           </section>
         </div>
 
@@ -1059,10 +1262,55 @@ export function PerfilCriancaClient({
 
           {/* Rede Terapêutica / Especialistas */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="mb-3 flex items-center gap-2 text-sm font-bold text-[#1B4965]">
-              <Stethoscope className="h-4 w-4" />
-              <h3>Rede Terapêutica</h3>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#1B4965]">
+                <Stethoscope className="h-4 w-4" />
+                <h3>Rede Terapêutica</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setProfSelId(todosProfissionais[0]?.id || "");
+                  setModalVincularProf(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#EAF2FB] px-2.5 py-1 text-[11px] font-bold text-[#1F3F7A] transition hover:bg-[#5A94D4] hover:text-white"
+              >
+                <Plus className="h-3 w-3" />
+                Vincular
+              </button>
             </div>
+
+            {profissionaisVinculados.length > 0 && (
+              <div className="mb-3 space-y-1.5 border-b border-slate-100 pb-3">
+                <p className="text-[11px] font-semibold uppercase text-slate-400">
+                  Parceiros Vinculados ({profissionaisVinculados.length})
+                </p>
+                {profissionaisVinculados.map((vp: any) => (
+                  <div
+                    key={vp.id}
+                    className="flex items-start justify-between gap-2 rounded-xl border border-[#EAF2FB] bg-[#EAF2FB]/45 px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-[#1F3F7A]">{vp.profissional?.nome}</p>
+                      <p className="text-[11px] text-slate-600">
+                        {vp.profissional?.especialidade} • {vp.frequencia}
+                      </p>
+                      {vp.foco_atuacao && (
+                        <p className="text-[10px] text-slate-500">{vp.foco_atuacao}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDesvincularProfNoPerfil(vp.id)}
+                      title="Remover vínculo"
+                      className="text-[10px] font-semibold text-rose-500 hover:underline"
+                    >
+                      remover
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="mb-3 text-xs">
               <p className="text-slate-500">Terapias atuais:</p>
@@ -1717,6 +1965,189 @@ export function PerfilCriancaClient({
                 Fechar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 6: RESOLVER DIVERGÊNCIA */}
+      {divParaResolver && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div>
+                <p className="text-[11px] font-bold uppercase text-[#D04545]">
+                  Encerramento Clínico • {divParaResolver.tipo_divergencia}
+                </p>
+                <h3 className="text-base font-bold text-[#1F3F7A]">
+                  Resolver Divergência
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDivParaResolver(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleResolverDivergencia} className="space-y-4 text-xs">
+              <div className="rounded-xl bg-slate-50 p-3 text-[#363636] space-y-1">
+                <p>{divParaResolver.resumo_lado_a}</p>
+                <p>{divParaResolver.resumo_lado_b}</p>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-[#363636]">
+                  Ação principal realizada (opcional para relatórios e IA)
+                </label>
+                <select
+                  value={categoriaResolucao}
+                  onChange={(e) => setCategoriaResolucao(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-[#363636] outline-none focus:border-[#1F3F7A]"
+                >
+                  <option>Alinhamento com Família e Escola</option>
+                  <option>Ajuste de Rotina ou Adaptação Sensorial</option>
+                  <option>Recalibração de Metas / Plano PEI</option>
+                  <option>Encaminhamento para Especialista</option>
+                  <option>Outro encaminhamento</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-[#363636]">
+                  Como foi resolvida / acordo registrado *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={notaResolucao}
+                  onChange={(e) => setNotaResolucao(e.target.value)}
+                  placeholder="Ex.: Realizada reunião com pais e professora; combinado descanso de 30 min pós-escola e cronômetro visual."
+                  className="w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-[#1F3F7A]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDivParaResolver(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvando}
+                  className="rounded-xl bg-[#284C3D] px-5 py-2 text-sm font-bold text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  {salvando ? "Salvando..." : "Confirmar Resolução"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* MODAL 7: VINCULAR PROFISSIONAL PARCEIRO */}
+      {modalVincularProf && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#1F3F7A]">
+                  Vincular Profissional — {aluno.nome_preferido || aluno.nome}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Escolha um especialista cadastrado ou gerencie todos na aba Profissionais.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalVincularProf(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {todosProfissionais.length === 0 ? (
+              <div className="space-y-3 text-center text-xs text-slate-600">
+                <p>Nenhum profissional parceiro cadastrado ainda.</p>
+                <Link
+                  href="/profissional/profissionais"
+                  className="inline-block rounded-xl bg-[#1F3F7A] px-4 py-2 font-bold text-white"
+                >
+                  Ir para Tela de Profissionais
+                </Link>
+              </div>
+            ) : (
+              <form onSubmit={handleVincularProfNoPerfil} className="space-y-3.5 text-xs">
+                <div>
+                  <label className="mb-1 block font-bold text-slate-600">Profissional *</label>
+                  <select
+                    value={profSelId}
+                    onChange={(e) => setProfSelId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    {todosProfissionais.map((p: any) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nome} — {p.especialidade}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-bold text-slate-600">Frequência</label>
+                  <select
+                    value={profFreq}
+                    onChange={(e) => setProfFreq(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    <option>1x/semana</option>
+                    <option>2x/semana</option>
+                    <option>Quinzenal</option>
+                    <option>Mensal</option>
+                    <option>Semestral</option>
+                    <option>Avaliação / Sob demanda</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-bold text-slate-600">Foco da atuação</label>
+                  <input
+                    value={profFoco}
+                    onChange={(e) => setProfFoco(e.target.value)}
+                    placeholder="Ex.: CAA, TCC, acompanhamento neuropediátrico..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-2">
+                  <Link
+                    href="/profissional/profissionais"
+                    className="text-xs font-semibold text-[#3C5F6E] hover:underline"
+                  >
+                    + Cadastrar novo parceiro
+                  </Link>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setModalVincularProf(false)}
+                      className="rounded-xl border border-slate-200 px-4 py-2 text-sm"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={salvando}
+                      className="rounded-xl bg-[#284C3D] px-4 py-2 text-sm font-bold text-white"
+                    >
+                      {salvando ? "Salvando..." : "Vincular"}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

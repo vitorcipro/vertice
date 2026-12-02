@@ -1,3 +1,4 @@
+import { normalizarMensagemErroIa } from "@/lib/ai-error-helper";
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
@@ -193,6 +194,6 @@ export async function POST(request: Request) {
   } catch (error: unknown) {
     const errMsg = error instanceof Error ? error.message : "Erro interno no Agente IA.";
     console.error("Erro em /api/agent:", error);
-    return NextResponse.json({ error: errMsg }, { status: 500 });
+    return NextResponse.json({ error: normalizarMensagemErroIa(errMsg)}, { status: 500 });
   }
 }

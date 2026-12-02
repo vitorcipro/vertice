@@ -1,4 +1,5 @@
 "use client";
+import { IaBusyAlert } from "@/components/ia-busy-alert";
 
 import { useState } from "react";
 import { Send, Sparkles } from "lucide-react";
@@ -35,7 +36,8 @@ export function RoleAgentSandbox({
   const [risk, setRisk] = useState<string>("verde");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
+  const [ultimaMensagemErro, setUltimaMensagemErro] = useState<string>("");
+  
   async function sendQuestion(qText?: string) {
     const q = (qText ?? message).trim();
     if (!q || loading) return;
@@ -43,6 +45,7 @@ export function RoleAgentSandbox({
     setError(null);
     setReply(null);
     try {
+      if (q) setUltimaMensagemErro(String(q));
       const res = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -135,10 +138,12 @@ export function RoleAgentSandbox({
 
         {loading && <p className="mt-4 text-xs text-slate-500">Agente Vértice pensando...</p>}
         {error && (
-          <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-            {error}
-          </div>
-        )}
+        <IaBusyAlert
+          rawError={error}
+          retrying={loading}
+          onRetry={() => { const q = ultimaMensagemErro || message; if (q) sendQuestion(q); }}
+        />
+      )}
         {reply && (
           <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">
             <div className="mb-2 flex items-center justify-between border-b border-slate-200 pb-1 text-[11px] font-bold uppercase text-slate-500">

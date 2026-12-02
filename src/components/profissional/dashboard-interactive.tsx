@@ -671,9 +671,14 @@ export function DashboardInteractive({
 
           {/* AGENDA */}
           <section id="agenda" className="rounded-2xl border border-[#D1D3CB] bg-[#D7D9D1] p-4 shadow-xs">
-            <div className="mb-3 flex items-center justify-center gap-2 text-[#454543]">
-              <Calendar className="h-5 w-5 text-[#575755]" />
-              <h2 className="text-lg font-semibold">Agenda</h2>
+            <div className="mb-3 flex items-center justify-between text-[#454543]">
+              <div className="flex items-center gap-2">
+                <Calendar className="h-5 w-5 text-[#575755]" />
+                <h2 className="text-lg font-semibold">Agenda</h2>
+              </div>
+              <Link href="/profissional/agenda" className="text-xs font-semibold text-[#3C5F6E] hover:underline">
+                Gerenciar →
+              </Link>
             </div>
 
             <div className="overflow-hidden rounded-xl border border-[#D1D1D1] bg-[#F6F6F6]">

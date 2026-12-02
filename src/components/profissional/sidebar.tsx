@@ -13,6 +13,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
+import { VerticeLogo } from "@/components/vertice-logo";
 
 interface SidebarProps {
   professionalName: string;
@@ -54,14 +55,9 @@ export function ProfissionalSidebar({
     <aside className="flex w-64 shrink-0 flex-col justify-between border-r border-slate-200 bg-[#13354A] text-slate-100">
       <div>
         <div className="border-b border-white/10 px-6 py-5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-400/20 font-bold text-emerald-300">
-              V
-            </div>
-            <div>
-              <p className="text-lg font-bold tracking-tight text-white">Vértice</p>
-              <p className="text-[11px] text-slate-300">Painel Web Clínico</p>
-            </div>
+          <div className="flex flex-col items-center gap-1.5">
+            <VerticeLogo variant="plain" size="sm" />
+            <p className="text-[11px] text-slate-300">Painel Web Clínico</p>
           </div>
         </div>
 

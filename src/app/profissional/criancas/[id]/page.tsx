@@ -35,10 +35,13 @@ export default async function PerfilCriancaPage({
     catalogoRes,
     timelineRes,
     espRes,
+    divRes,
+    vincProfRes,
+    todosProfRes,
   ] = await Promise.all([
     supabase
       .from("planos_aprendizado")
-      .select("*")
+      .select("id, periodo, versao, status, progresso_geral")
       .eq("aluno_id", id)
       .order("criado_em", { ascending: false })
       .limit(1)
@@ -51,20 +54,22 @@ export default async function PerfilCriancaPage({
       .order("codigo_numero", { ascending: false }),
     supabase
       .from("registros_evolucao")
-      .select("*")
+      .select("id, numero_relato, autor_nome, origem, descricao, sentimento, ocorrido_em")
       .eq("aluno_id", id)
-      .order("ocorrido_em", { ascending: false }),
+      .order("ocorrido_em", { ascending: false })
+      .limit(40),
     supabase
       .from("logs_interacao_ia")
-      .select("*")
+      .select("id, usuario_papel, usuario_nome, mensagem_usuario, resposta_ia, nivel_risco, criado_em")
       .eq("aluno_id", id)
       .order("criado_em", { ascending: false })
       .limit(20),
     supabase
       .from("atividades_bncc")
-      .select("*")
+      .select("id, numero_bncc, materia, escopo, titulo, notas_adaptacao_ia, url_original, url_pdf_adaptado, status_auditoria")
       .eq("aluno_id", id)
-      .order("criado_em", { ascending: false }),
+      .order("criado_em", { ascending: false })
+      .limit(20),
     supabase
       .from("jogos_atribuidos")
       .select("*")
@@ -78,16 +83,39 @@ export default async function PerfilCriancaPage({
       .order("codigo_catalogo", { ascending: true }),
     supabase
       .from("timeline_registros")
-      .select("*")
+      .select("id, numero_registro, ator_nome, ambiente, tipo_evento, descricao, ocorrido_em")
       .eq("aluno_id", id)
       .order("ocorrido_em", { ascending: false })
       .limit(30),
     supabase
       .from("relatorios_especialistas")
-      .select("*")
+      .select("id, especialista_nome, especialidade, titulo, resumo_clinico, orientacoes_sessao, data_relatorio")
       .eq("aluno_id", id)
       .order("data_relatorio", { ascending: false }),
+    supabase
+      .from("divergencias")
+      .select("id, tipo_divergencia, resumo_lado_a, resumo_lado_b, hipotese_clinica_ia, status, nota_resolucao, criado_em")
+      .eq("aluno_id", id)
+      .order("criado_em", { ascending: false }),
+    supabase
+      .from("aluno_profissionais")
+      .select("id, frequencia, foco_atuacao, profissional_id")
+      .eq("aluno_id", id)
+      .eq("ativo", true),
+    supabase
+      .from("profissionais_parceiros")
+      .select("id, nome, especialidade, registro_conselho, telefone, clinica_local")
+      .eq("ativo", true)
+      .order("nome", { ascending: true }),
   ]);
+
+  const profById = new Map((todosProfRes.data || []).map((p) => [p.id, p]));
+  const profissionaisVinculados = (vincProfRes.data || [])
+    .map((v) => ({
+      ...v,
+      profissional: profById.get(v.profissional_id) || null,
+    }))
+    .filter((v) => v.profissional !== null);
 
   return (
     <PerfilCriancaClient
@@ -101,6 +129,9 @@ export default async function PerfilCriancaPage({
       catalogoJogos={catalogoRes.data || []}
       timeline={timelineRes.data || []}
       especialistas={espRes.data || []}
+      divergencias={divRes.data || []}
+      profissionaisVinculados={profissionaisVinculados}
+      todosProfissionais={todosProfRes.data || []}
       usuarioAtualId={user?.id || ""}
     />
   );

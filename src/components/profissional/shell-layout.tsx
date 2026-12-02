@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   LayoutGrid,
   ListChecks,
@@ -12,11 +12,12 @@ import {
   Calendar,
   Settings,
   Search,
-  Bell,
-  LogOut,
-  ChevronRight,
 } from "lucide-react";
-import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
+import { VerticeLogo } from "@/components/vertice-logo";
+import {
+  UserSettingsMenu,
+  type HeaderNotification,
+} from "@/components/profissional/user-settings-menu";
 
 interface QuickStudent {
   id: string;
@@ -25,16 +26,25 @@ interface QuickStudent {
 }
 
 interface ShellProps {
+  userId: string;
+  userEmail: string;
   professionalName: string;
   professionalRoleLabel: string;
+  professionalRegistry?: string;
+  professionalPhone?: string;
   validationCount: number;
   alertCount: number;
+  notifications: HeaderNotification[];
   quickStudents: QuickStudent[];
   children: React.ReactNode;
 }
 
 function getPageTitle(pathname: string): string {
   if (pathname.startsWith("/profissional/fila-validacao")) return "Fila de Validação";
+  if (pathname.startsWith("/profissional/bibliotecas")) return "Bibliotecas";
+  if (pathname.startsWith("/profissional/profissionais")) return "Profissionais";
+  if (pathname.startsWith("/profissional/agenda")) return "Agenda";
+  if (pathname.startsWith("/profissional/administracao")) return "Administração";
   if (pathname.includes("/pei")) return "PEI Bimestral";
   if (pathname.startsWith("/profissional/criancas/")) return "Perfil da Criança";
   if (pathname.startsWith("/profissional/criancas")) return "Crianças";
@@ -53,17 +63,22 @@ function getFormattedTodayPtBr(): string {
 }
 
 export function ProfissionalShellLayout({
+  userId,
+  userEmail,
   professionalName,
   professionalRoleLabel,
+  professionalRegistry = "",
+  professionalPhone = "",
   validationCount,
   alertCount,
+  notifications,
   quickStudents,
   children,
 }: ShellProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const [searchTerm, setSearchTerm] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
+  const [liveName, setLiveName] = useState(professionalName);
 
   const pageTitle = getPageTitle(pathname);
   const todayLabel = useMemo(() => getFormattedTodayPtBr(), []);
@@ -89,35 +104,26 @@ export function ProfissionalShellLayout({
       badge: validationCount,
     },
     { href: "/profissional/criancas", label: "Crianças", icon: Baby },
-    { href: "/profissional/dashboard#bibliotecas", label: "Bibliotecas", icon: BookOpen, hasArrow: true },
-    { href: "/profissional/dashboard#especialistas", label: "Profissionais", icon: Users },
-    { href: "/profissional/dashboard#agenda", label: "Agenda", icon: Calendar },
-    { href: "/profissional/dashboard#admin", label: "Administração", icon: Settings },
+    { href: "/profissional/bibliotecas", label: "Bibliotecas", icon: BookOpen },
+    { href: "/profissional/profissionais", label: "Profissionais", icon: Users },
+    { href: "/profissional/agenda", label: "Agenda", icon: Calendar },
+    { href: "/profissional/administracao", label: "Administração", icon: Settings },
   ];
-
-  async function handleSignOut() {
-    const supabase = createVerticeBrowserClient();
-    await supabase.auth.signOut();
-    router.push("/login");
-    router.refresh();
-  }
 
   return (
     <div className="flex min-h-[calc(100vh-36px)] w-full bg-[var(--vertice-shell,#363636)] text-[var(--vertice-texto,#363636)]">
       {/* SIDEBAR FIXA À ESQUERDA (#363636) */}
       <aside className="sticky top-9 flex h-[calc(100vh-36px)] w-56 shrink-0 flex-col justify-between bg-[var(--vertice-shell,#363636)] text-[#F3F3F3] select-none">
         <div>
-          {/* Logo Vértice */}
-          <div className="px-5 pt-5 pb-4 text-center">
-            <Link href="/profissional/dashboard" className="inline-flex items-center justify-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#4845D2] text-sm font-extrabold text-white shadow-sm">
-                V
-              </div>
-              <span className="text-xl font-extrabold tracking-tight text-white">
-                Vértice
-              </span>
+          {/* Logo Vértice (2x e transparente) */}
+          <div className="px-2 pt-3 pb-2 text-center">
+            <Link
+              href="/profissional/dashboard"
+              className="inline-flex items-center justify-center transition hover:opacity-95"
+            >
+              <VerticeLogo variant="plain" size="sm" />
             </Link>
-            <p className="mt-1.5 text-[11px] font-medium tracking-wide text-[#BFBFBF]">
+            <p className="mt-0.5 text-[11px] font-medium tracking-wide text-[#BFBFBF]">
               Painel Web
             </p>
           </div>
@@ -125,29 +131,25 @@ export function ProfissionalShellLayout({
           {/* Boas-vindas + Data */}
           <div className="border-y border-white/10 px-4 py-3 text-center">
             <p className="truncate text-xs font-semibold text-white">
-              Olá, {professionalName.split(" ").slice(0, 2).join(" ")}!
+              Olá, {liveName.split(" ").slice(0, 2).join(" ")}!
             </p>
             <p className="mt-0.5 text-[10px] text-[#B7B7B7]">{todayLabel}</p>
           </div>
 
-          {/* Menu Principal */}
+          {/* Menu Principal (todas as 7 telas reais) */}
           <nav className="mt-3 flex flex-col gap-1 pr-3">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const isDashboard =
-                item.href === "/profissional/dashboard" && pathname === "/profissional/dashboard";
-              const isValidacao =
-                item.href === "/profissional/fila-validacao" &&
-                pathname.startsWith("/profissional/fila-validacao");
-              const isCriancas =
-                item.href === "/profissional/criancas" &&
-                pathname.startsWith("/profissional/criancas");
-              const active = isDashboard || isValidacao || isCriancas;
+              const active =
+                item.href === "/profissional/dashboard"
+                  ? pathname === "/profissional/dashboard"
+                  : pathname.startsWith(item.href);
 
               return (
                 <Link
                   key={item.label}
                   href={item.href}
+                  data-nav-active={active ? "true" : "false"}
                   className={`group flex items-center justify-between rounded-r-xl py-2.5 pl-5 pr-3 text-xs font-medium transition-all duration-200 ${
                     active
                       ? "bg-[#F3F3F3] font-bold text-[#1E1E1E] shadow-xs"
@@ -165,16 +167,11 @@ export function ProfissionalShellLayout({
                   {item.badge !== undefined && item.badge > 0 && (
                     <span
                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        active
-                          ? "bg-[#50717B] text-white"
-                          : "bg-[#D04545] text-white"
+                        active ? "bg-[#50717B] text-white" : "bg-[#D04545] text-white"
                       }`}
                     >
                       {item.badge}
                     </span>
-                  )}
-                  {item.hasArrow && (
-                    <ChevronRight className="h-3.5 w-3.5 opacity-60" />
                   )}
                 </Link>
               );
@@ -187,17 +184,16 @@ export function ProfissionalShellLayout({
         </div>
       </aside>
 
-      {/* ÁREA DIREITA: HEADER FIXO + MIOLO CLARO ARREDONDADO */}
+      {/* ÁREA DIREITA: HEADER FIXO (~92px) + MIOLO ARREDONDADO */}
       <div className="flex min-w-0 flex-1 flex-col bg-[var(--vertice-shell,#363636)]">
-        {/* HEADER FIXO (#363636 com degradê suave para #4845D2 igual ao Figma) */}
+        {/* HEADER FIXO */}
         <header
-          className="sticky top-9 z-40 flex h-[76px] shrink-0 items-center justify-between gap-4 px-6 text-white"
+          className="sticky top-9 z-40 flex h-[92px] shrink-0 items-center justify-between gap-4 px-6 text-white"
           style={{
-            background:
-              "linear-gradient(90deg, #363636 0%, #3E4266 55%, #4845D2 100%)",
+            background: "linear-gradient(90deg, #363636 0%, #3E4266 55%, #4845D2 100%)",
           }}
         >
-          <h1 className="shrink-0 text-xl font-bold tracking-tight text-[#F6F6F6]">
+          <h1 className="shrink-0 text-2xl font-bold tracking-tight text-[#F6F6F6]">
             {pageTitle}
           </h1>
 
@@ -224,6 +220,7 @@ export function ProfissionalShellLayout({
                     <Link
                       key={s.id}
                       href={`/profissional/criancas/${s.id}`}
+                      prefetch={false}
                       onClick={() => setSearchTerm("")}
                       className="flex items-center justify-between border-b border-[#F3F3F3] px-4 py-2.5 text-xs transition hover:bg-[#F3F3F3]"
                     >
@@ -236,51 +233,22 @@ export function ProfissionalShellLayout({
             )}
           </div>
 
-          {/* Perfil do Profissional + Ações Rápidas */}
-          <div className="flex shrink-0 items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-white/30 bg-[#284C3D] text-xs font-bold text-white shadow-sm">
-              HV
-            </div>
-            <div className="hidden text-left sm:block">
-              <p className="text-xs font-bold leading-tight text-white">
-                {professionalName}
-              </p>
-              <p className="text-[10px] leading-tight text-[#D9D9D9]">
-                {professionalRoleLabel}
-              </p>
-              <div className="mt-1 flex items-center gap-2.5 text-[#D9D9D9]">
-                <Link
-                  href="/profissional/fila-validacao"
-                  title={`Notificações e Fila (${alertCount})`}
-                  className="relative transition hover:text-white"
-                >
-                  <Bell className="h-3.5 w-3.5" />
-                  {alertCount > 0 && (
-                    <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-[#D04545]" />
-                  )}
-                </Link>
-                <Link
-                  href="/profissional/dashboard#admin"
-                  title="Configurações"
-                  className="transition hover:text-white"
-                >
-                  <Settings className="h-3.5 w-3.5" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  title="Sair"
-                  className="transition hover:text-white"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
+          {/* Perfil + Central de Notificações (Sininho) + Configurações */}
+          <UserSettingsMenu
+            userId={userId}
+            userEmail={userEmail}
+            initialName={professionalName}
+            initialRole={professionalRoleLabel}
+            initialRegistry={professionalRegistry}
+            initialPhone={professionalPhone}
+            alertCount={alertCount}
+            notifications={notifications}
+            onProfileUpdated={(novoNome) => setLiveName(novoNome)}
+          />
         </header>
 
-        {/* MIOLO ARREDONDADO CLARO (IGUAL AO FIGMA) */}
-        <main className="flex-1 overflow-y-auto rounded-tl-2xl bg-[var(--vertice-fundo,#F3F3F3)] p-5 shadow-inner">
+        {/* MIOLO ARREDONDADO */}
+        <main className="flex-1 overflow-y-auto rounded-tl-2xl bg-[var(--vertice-fundo,#F3F3F3)] p-5 shadow-inner transition-colors duration-200">
           {children}
         </main>
       </div>

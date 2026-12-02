@@ -1,203 +1,323 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Sparkles, RotateCcw, CheckCircle2 } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { ArrowLeft, RotateCcw, Sparkles, Star, CheckCircle2 } from "lucide-react";
+import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 
-interface MiniJogoProps {
-  titulo: string;
-  tema: string;
-  onConcluir: () => void;
-  onFechar: () => void;
-}
-
-const TEMA_CARDS: Record<string, string[]> = {
-  dinossauros: ["🦕", "🦖", "🌋", "🥚"],
-  trens: ["🚂", "🚃", "🚉", "🎵"],
-  futebol: ["⚽", "🥅", "🏆", "👟"],
-  minecraft: ["⛏️", "🧱", "🌲", "💎"],
-  astronomia: ["🪐", "🌙", "⭐", "🚀"],
-  fotografia: ["📷", "☕", "🎨", "🌻"],
-};
-
-function getIconsForTheme(tema: string): string[] {
-  const key = Object.keys(TEMA_CARDS).find((k) =>
-    (tema || "").toLowerCase().includes(k)
-  );
-  return key ? TEMA_CARDS[key] : ["🦕", "🚂", "⭐", "🎨"];
+interface MiniJogoMemoriaProps {
+  jogo: {
+    id: string;
+    titulo_personalizado: string;
+    descricao_cognitiva?: string;
+    sessoes_semanais_meta?: number;
+    sessoes_semanais_feitas?: number;
+    modo_uso?: "meta" | "tempo_livre";
+    config_calibragem?: {
+      tema?: string;
+      url_externa?: string | null;
+    };
+  };
+  alunoId: string;
+  alunoNome: string;
+  onClose: () => void;
+  onCompleted: (jogoId: string, novasFeitas: number) => void;
 }
 
 interface CardItem {
   uid: number;
-  icon: string;
-  virada: boolean;
-  combinada: boolean;
+  pairId: string;
+  emoji: string;
+  label: string;
+  flipped: boolean;
+  matched: boolean;
 }
 
-function criarBaralho(tema: string): CardItem[] {
-  const icons = getIconsForTheme(tema);
-  const pares = [...icons, ...icons];
-  // Embaralhamento simples
-  for (let i = pares.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pares[i], pares[j]] = [pares[j], pares[i]];
-  }
-  return pares.map((icon, idx) => ({
-    uid: idx,
-    icon,
-    virada: false,
-    combinada: false,
+const TEMAS_CARDS: Record<string, Array<{ id: string; emoji: string; label: string }>> = {
+  dinossauros: [
+    { id: "trex", emoji: "🦖", label: "T-Rex" },
+    { id: "brachio", emoji: "🦕", label: "Braquiossauro" },
+    { id: "ovo", emoji: "🥚", label: "Ovo fóssil" },
+    { id: "vulcao", emoji: "🌋", label: "Vulcão" },
+    { id: "pegada", emoji: "🐾", label: "Pegada" },
+    { id: "folha", emoji: "🌿", label: "Samambaia" },
+  ],
+  futebol: [
+    { id: "bola", emoji: "⚽", label: "Bola" },
+    { id: "trofeu", emoji: "🏆", label: "Troféu" },
+    { id: "gol", emoji: "🥅", label: "Gol" },
+    { id: "chuteira", emoji: "👟", label: "Chuteira" },
+    { id: "medalha", emoji: "🥇", label: "Medalha" },
+    { id: "estadio", emoji: "🏟️", label: "Estádio" },
+  ],
+  trens: [
+    { id: "locomotiva", emoji: "🚂", label: "Locomotiva" },
+    { id: "trem", emoji: "🚆", label: "Expresso" },
+    { id: "estacao", emoji: "🚉", label: "Estação" },
+    { id: "bilhete", emoji: "🎫", label: "Bilhete" },
+    { id: "bussola", emoji: "🧭", label: "Rota" },
+    { id: "ponte", emoji: "🌉", label: "Ponte" },
+  ],
+  robotica: [
+    { id: "robo", emoji: "🤖", label: "Robô" },
+    { id: "foguete", emoji: "🚀", label: "Foguete" },
+    { id: "engrenagem", emoji: "⚙️", label: "Engrenagem" },
+    { id: "estrela", emoji: "🌟", label: "Estrela" },
+    { id: "satelite", emoji: "🛰️", label: "Satélite" },
+    { id: "bateria", emoji: "🔋", label: "Energia" },
+  ],
+  padrao: [
+    { id: "estrela", emoji: "⭐", label: "Estrela" },
+    { id: "coracao", emoji: "💛", label: "Coração" },
+    { id: "arco", emoji: "🌈", label: "Arco-íris" },
+    { id: "sol", emoji: "☀️", label: "Sol" },
+    { id: "foguete", emoji: "🚀", label: "Foguete" },
+    { id: "livro", emoji: "📘", label: "Livro" },
+  ],
+};
+
+function escolherDeck(titulo: string, temaConfig?: string) {
+  const base = `${titulo} ${temaConfig || ""}`.toLowerCase();
+  if (base.includes("dino")) return TEMAS_CARDS.dinossauros;
+  if (base.includes("futebol") || base.includes("craque")) return TEMAS_CARDS.futebol;
+  if (base.includes("trem") || base.includes("trens") || base.includes("estaç")) return TEMAS_CARDS.trens;
+  if (base.includes("rob") || base.includes("espaç") || base.includes("astro")) return TEMAS_CARDS.robotica;
+  return TEMAS_CARDS.padrao;
+}
+
+function embaralharDeck(baseCards: Array<{ id: string; emoji: string; label: string }>): CardItem[] {
+  const pairs = [...baseCards, ...baseCards].map((item, idx) => ({
+    uid: idx + 1,
+    pairId: item.id,
+    emoji: item.emoji,
+    label: item.label,
+    flipped: false,
+    matched: false,
   }));
+  for (let i = pairs.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
+  }
+  return pairs;
 }
 
 export function MiniJogoMemoria({
-  titulo,
-  tema,
-  onConcluir,
-  onFechar,
-}: MiniJogoProps) {
-  const [cartas, setCartas] = useState<CardItem[]>(() => criarBaralho(tema));
-  const [selecionadas, setSelecionadas] = useState<number[]>([]);
-  const [travado, setTravado] = useState(false);
-  const [segundos, setSegundos] = useState(0);
-  const [dicaMsg, setDicaMsg] = useState("Toque em duas cartas para encontrar os pares!");
+  jogo,
+  alunoId,
+  alunoNome,
+  onClose,
+  onCompleted,
+}: MiniJogoMemoriaProps) {
+  const baseDeck = useMemo(
+    () => escolherDeck(jogo.titulo_personalizado, jogo.config_calibragem?.tema),
+    [jogo.titulo_personalizado, jogo.config_calibragem?.tema]
+  );
 
-  const venceu = cartas.length > 0 && cartas.every((c) => c.combinada);
+  const [cards, setCards] = useState<CardItem[]>(() => embaralharDeck(baseDeck));
+  const [selectedUids, setSelectedUids] = useState<number[]>([]);
+  const [tentativas, setTentativas] = useState(0);
+  const [concluido, setConcluido] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+
+  const isTempoLivre = jogo.modo_uso === "tempo_livre";
 
   useEffect(() => {
-    if (venceu) return;
-    const t = setInterval(() => setSegundos((s) => s + 1), 1000);
-    return () => clearInterval(t);
-  }, [venceu]);
+    if (selectedUids.length !== 2) return;
+    const [u1, u2] = selectedUids;
+    const c1 = cards.find((c) => c.uid === u1);
+    const c2 = cards.find((c) => c.uid === u2);
+    if (!c1 || !c2) return;
 
-  function clicarCarta(uid: number) {
-    if (travado || venceu) return;
-    const carta = cartas.find((c) => c.uid === uid);
-    if (!carta || carta.virada || carta.combinada) return;
+    setTentativas((t) => t + 1);
 
-    const novas = cartas.map((c) => (c.uid === uid ? { ...c, virada: true } : c));
-    const proxSel = [...selecionadas, uid];
-    setCartas(novas);
-    setSelecionadas(proxSel);
-
-    if (proxSel.length === 2) {
-      setTravado(true);
-      const [id1, id2] = proxSel;
-      const c1 = novas.find((c) => c.uid === id1)!;
-      const c2 = novas.find((c) => c.uid === id2)!;
-
-      if (c1.icon === c2.icon) {
-        setTimeout(() => {
-          setCartas((prev) =>
-            prev.map((c) =>
-              c.uid === id1 || c.uid === id2 ? { ...c, combinada: true } : c
-            )
-          );
-          setSelecionadas([]);
-          setTravado(false);
-          setDicaMsg("Muito bem! Você encontrou um par! 🌟");
-        }, 350);
-      } else {
-        setTimeout(() => {
-          setCartas((prev) =>
-            prev.map((c) =>
-              c.uid === id1 || c.uid === id2 ? { ...c, virada: false } : c
-            )
-          );
-          setSelecionadas([]);
-          setTravado(false);
-          setDicaMsg("Quase! Tente lembrar onde estava a outra figura.");
-        }, 750);
+    if (c1.pairId === c2.pairId) {
+      const next = cards.map((c) =>
+        c.uid === u1 || c.uid === u2 ? { ...c, matched: true, flipped: true } : c
+      );
+      setCards(next);
+      setSelectedUids([]);
+      if (next.every((c) => c.matched)) {
+        finalizarPartida();
       }
+    } else {
+      const timer = setTimeout(() => {
+        setCards((prev) =>
+          prev.map((c) => (c.uid === u1 || c.uid === u2 ? { ...c, flipped: false } : c))
+        );
+        setSelectedUids([]);
+      }, 850);
+      return () => clearTimeout(timer);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedUids]);
+
+  async function finalizarPartida() {
+    if (concluido) return;
+    setConcluido(true);
+    setSalvando(true);
+
+    try {
+      const supabase = createVerticeBrowserClient();
+      const feitasAtuais = Number(jogo.sessoes_semanais_feitas || 0);
+      const meta = Math.max(1, Number(jogo.sessoes_semanais_meta || 1));
+      const novasFeitas = feitasAtuais + 1;
+      const pct = Math.min(100, Math.round((novasFeitas / meta) * 100));
+
+      if (!jogo.id.startsWith("cat-")) {
+        await supabase
+          .from("jogos_atribuidos")
+          .update({
+            sessoes_semanais_feitas: novasFeitas,
+            participacao_percentual: pct,
+          })
+          .eq("id", jogo.id);
+      }
+
+      await supabase.from("timeline_registros").insert({
+        aluno_id: alunoId,
+        ator_nome: alunoNome,
+        ambiente: "aluno",
+        tipo_evento: isTempoLivre ? "jogo_tempo_livre" : "jogo_concluido",
+        descricao: isTempoLivre
+          ? `Brincou no modo Tempo Livre: "${jogo.titulo_personalizado}" (${tentativas + 1} jogadas, sem pressa).`
+          : `Concluiu sessão da missão "${jogo.titulo_personalizado}" (${novasFeitas}/${meta}).`,
+      });
+
+      onCompleted(jogo.id, novasFeitas);
+    } catch {
+      // Não bloqueia celebração da criança se estiver offline
+    } finally {
+      setSalvando(false);
     }
   }
 
   function reiniciar() {
-    setCartas(criarBaralho(tema));
-    setSelecionadas([]);
-    setTravado(false);
-    setSegundos(0);
-    setDicaMsg("Vamos tentar de novo, sem pressa!");
+    setCards(embaralharDeck(baseDeck));
+    setSelectedUids([]);
+    setTentativas(0);
+    setConcluido(false);
   }
 
-  const mm = String(Math.floor(segundos / 60)).padStart(2, "0");
-  const ss = String(segundos % 60).padStart(2, "0");
+  function handleTapCard(card: CardItem) {
+    if (card.flipped || card.matched || selectedUids.length >= 2) return;
+    setCards((prev) =>
+      prev.map((c) => (c.uid === card.uid ? { ...c, flipped: true } : c))
+    );
+    setSelectedUids((prev) => [...prev, card.uid]);
+  }
 
   return (
-    <div className="vertice-slide-up flex h-full flex-col justify-between rounded-2xl bg-[#FDFBF7] p-4 text-[#363636]">
+    <div className="flex flex-1 flex-col justify-between bg-[#EAF2FB] p-4 text-[#1F3F7A]">
+      {/* Topo amigável sem cronômetro */}
       <div>
         <div className="mb-3 flex items-center justify-between">
           <button
             type="button"
-            onClick={onFechar}
-            className="rounded-lg border border-[#D1D1D1] bg-white px-2.5 py-1 text-xs font-semibold text-[#575755]"
+            onClick={onClose}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#5A94D4]/30 bg-white px-3 py-1.5 text-xs font-bold text-[#1F3F7A] shadow-2xs transition hover:bg-[#EAF2FB]"
           >
-            ← Sair
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Voltar
           </button>
-          <span className="rounded-full bg-[#E7F7F0] px-2.5 py-1 font-mono text-[11px] font-bold text-[#284C3D]">
-            {mm}:{ss} • Sem pressa
+
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#A99BE8]/50 bg-white px-3 py-1 text-[11px] font-bold text-[#1F3F7A]">
+            <Sparkles className="h-3.5 w-3.5 text-[#E9A80B]" />
+            Sem pressa • Seu ritmo
           </span>
         </div>
 
-        <h3 className="text-center text-sm font-bold text-[#152A21]">{titulo}</h3>
-        <p className="mt-1 text-center text-[11px] text-[#575755]">{dicaMsg}</p>
+        <div className="rounded-2xl border border-[#5A94D4]/25 bg-white p-3.5 shadow-2xs">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-[#5A94D4]">
+            {isTempoLivre ? "Tempo Livre • Passar Tempo" : "Missão Divertida"}
+          </p>
+          <h3 className="text-base font-extrabold text-[#1F3F7A]">
+            {jogo.titulo_personalizado}
+          </h3>
+          {jogo.descricao_cognitiva && (
+            <p className="mt-0.5 text-xs text-[#1F3F7A]/75">{jogo.descricao_cognitiva}</p>
+          )}
+        </div>
+      </div>
 
-        {/* Grade limpa 4x2 (8 cartas = 4 pares, contraste suave, zero som de erro) */}
-        <div className="mt-4 grid grid-cols-4 gap-2.5">
-          {cartas.map((c) => {
-            const aberta = c.virada || c.combinada;
+      {/* Grade 3x4 de cartas grandes */}
+      {!concluido ? (
+        <div className="my-4 grid grid-cols-3 gap-2.5">
+          {cards.map((card) => {
+            const aberta = card.flipped || card.matched;
             return (
               <button
-                key={c.uid}
+                key={card.uid}
                 type="button"
-                onClick={() => clicarCarta(c.uid)}
-                className={`flex aspect-square items-center justify-center rounded-2xl border-2 text-2xl shadow-xs transition-all duration-200 ${
-                  c.combinada
-                    ? "border-[#6BC65F] bg-[#E7F7F0] scale-95"
+                onClick={() => handleTapCard(card)}
+                className={`flex h-22 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 transition-all duration-200 active:scale-95 ${
+                  card.matched
+                    ? "border-[#E9A80B] bg-white shadow-xs"
                     : aberta
-                    ? "border-[#3C5F6E] bg-white"
-                    : "border-[#D1D3CB] bg-[#3C5F6E] text-white hover:opacity-95"
+                    ? "border-[#5A94D4] bg-white shadow-sm"
+                    : "border-[#5A94D4]/30 bg-[#5A94D4] text-white shadow-xs hover:opacity-95"
                 }`}
               >
-                {aberta ? c.icon : "?"}
+                {aberta ? (
+                  <>
+                    <span className="text-3xl leading-none">{card.emoji}</span>
+                    <span className="mt-1 text-[10px] font-bold text-[#1F3F7A]">
+                      {card.label}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-xl font-extrabold text-white/90">?</span>
+                )}
               </button>
             );
           })}
         </div>
-      </div>
-
-      {venceu ? (
-        <div className="vertice-fade-in mt-4 rounded-2xl border border-[#6BC65F] bg-[#E7F7F0] p-4 text-center">
-          <div className="mx-auto mb-1 flex h-9 w-9 items-center justify-center rounded-full bg-[#3A9F33] text-white">
-            <CheckCircle2 className="h-5 w-5" />
+      ) : (
+        <div className="my-4 rounded-3xl border-2 border-[#E9A80B] bg-white p-6 text-center shadow-md">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-[#EAF2FB]">
+            <Star className="h-8 w-8 fill-[#E9A80B] text-[#E9A80B]" />
           </div>
-          <p className="text-sm font-bold text-[#152A21]">Parabéns! Missão concluída!</p>
-          <p className="mt-0.5 text-[11px] text-[#284C3D]">
-            Você completou os 4 pares com calma e foco.
+          <h4 className="text-xl font-extrabold text-[#1F3F7A]">
+            Parabéns, {alunoNome.split(" ")[0]}!
+          </h4>
+          <p className="mt-1 text-xs leading-relaxed text-[#1F3F7A]/80">
+            Você encontrou todos os pares com calma em <strong>{tentativas} jogadas</strong>!
           </p>
-          <div className="mt-3 flex gap-2">
+          <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#EAF2FB] px-3 py-1 text-[11px] font-bold text-[#1F3F7A]">
+            <CheckCircle2 className="h-3.5 w-3.5 text-[#5A94D4]" />
+            {salvando ? "Salvando conquista..." : "Conquista registrada!"}
+          </p>
+
+          <div className="mt-5 flex flex-col gap-2">
             <button
               type="button"
               onClick={reiniciar}
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-[#284C3D]/30 bg-white py-2 text-xs font-semibold text-[#284C3D]"
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#1F3F7A]/25 bg-[#EAF2FB] py-3 text-xs font-extrabold text-[#1F3F7A] transition hover:bg-white"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-4 w-4" />
               Jogar de novo
             </button>
             <button
               type="button"
-              onClick={onConcluir}
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#284C3D] py-2 text-xs font-bold text-white"
+              onClick={onClose}
+              className="w-full cursor-pointer rounded-2xl bg-[#1F3F7A] py-3 text-xs font-extrabold text-white shadow-xs transition hover:opacity-95"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              Salvar Sessão
+              Voltar para minhas telas
             </button>
           </div>
         </div>
-      ) : (
-        <div className="mt-4 rounded-xl bg-[#F3F3F3] px-3 py-2 text-center text-[10px] text-[#575755]">
-          Modo Calibrado Vértice: fundo creme suave • som desligado • sem penalidade por erro
-        </div>
       )}
+
+      {/* Rodapé suave */}
+      <div className="flex items-center justify-between rounded-2xl bg-white/80 px-4 py-2.5 text-xs font-bold text-[#1F3F7A]">
+        <span>Jogadas: {tentativas}</span>
+        <button
+          type="button"
+          onClick={reiniciar}
+          className="inline-flex cursor-pointer items-center gap-1 text-[#5A94D4] hover:underline"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          Recomeçar
+        </button>
+      </div>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 interface VerticeLogoProps {
   variant?: "plain" | "badge";
   size?: "sm" | "md" | "lg";
+  withSlogan?: boolean;
   className?: string;
 }
 
@@ -12,16 +13,29 @@ const SIZE_CLASSES = {
   lg: "h-40 w-auto max-w-[330px]",
 };
 
+const SLOGAN_SIZE_CLASSES = {
+  sm: "h-auto w-full max-w-[240px]",
+  md: "h-auto w-full max-w-[310px]",
+  lg: "h-auto w-full max-w-[350px]",
+};
+
 export function VerticeLogo({
   variant = "plain",
   size = "md",
+  withSlogan = false,
   className = "",
 }: VerticeLogoProps) {
+  const src = withSlogan
+    ? "/vertice-logo-slogan-transparente.svg"
+    : "/vertice-logo.svg";
+
+  const sizeClass = withSlogan ? SLOGAN_SIZE_CLASSES[size] : SIZE_CLASSES[size];
+
   const imgEl = (
     <img
-      src="/vertice-logo.svg"
-      alt="Vértice"
-      className={`${SIZE_CLASSES[size]} select-none object-contain`}
+      src={src}
+      alt="Vértice — Apoio inclusivo que conecta escola e família"
+      className={`${sizeClass} select-none object-contain`}
     />
   );
 

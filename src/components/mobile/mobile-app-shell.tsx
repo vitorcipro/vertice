@@ -1085,7 +1085,7 @@ export function MobileAppShell({
               </div>
               <div className="flex flex-col items-center text-center">
                 <div className="vertice-pulse-soft mb-3">
-                  <VerticeLogo variant="plain" size="lg" />
+                  <VerticeLogo variant="plain" size="md" withSlogan />
                 </div>
                 <p className="mt-1 max-w-[260px] text-xs font-semibold leading-relaxed text-[#1F3F7A]">
                   Plano individualizado conectando família, escola, especialistas e o protagonismo da criança.

@@ -362,3 +362,8 @@ html[data-vertice-theme="dark"] [data-vertice-popover="true"] .hover\:bg-\[\#EAF
   background-color: #28323E !important;
 }
 
+/* Oculta o olhinho nativo do Edge/Windows para evitar ícone duplicado no campo de senha */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none !important;
+}

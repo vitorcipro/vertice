@@ -12,6 +12,8 @@ import {
   Calendar,
   Settings,
   Search,
+  Ticket,
+  Sparkles,
 } from "lucide-react";
 import { VerticeLogo } from "@/components/vertice-logo";
 import {
@@ -26,6 +28,7 @@ interface QuickStudent {
 }
 
 interface ShellProps {
+  hasMasterBar?: boolean;
   userId: string;
   userEmail: string;
   professionalName: string;
@@ -41,6 +44,7 @@ interface ShellProps {
 
 function getPageTitle(pathname: string): string {
   if (pathname.startsWith("/profissional/fila-validacao")) return "Fila de Validação";
+  if (pathname.startsWith("/profissional/curadoria-ia")) return "Curadoria IA";
   if (pathname.startsWith("/profissional/bibliotecas")) return "Bibliotecas";
   if (pathname.startsWith("/profissional/profissionais")) return "Profissionais";
   if (pathname.startsWith("/profissional/agenda")) return "Agenda";
@@ -63,6 +67,7 @@ function getFormattedTodayPtBr(): string {
 }
 
 export function ProfissionalShellLayout({
+  hasMasterBar = false,
   userId,
   userEmail,
   professionalName,
@@ -104,8 +109,10 @@ export function ProfissionalShellLayout({
       badge: validationCount,
     },
     { href: "/profissional/criancas", label: "Crianças", icon: Baby },
+    { href: "/profissional/curadoria-ia", label: "Curadoria IA", icon: Sparkles },
     { href: "/profissional/bibliotecas", label: "Bibliotecas", icon: BookOpen },
     { href: "/profissional/profissionais", label: "Profissionais", icon: Users },
+  { href: "/profissional/convites", label: "Convites", icon: Ticket },
     { href: "/profissional/agenda", label: "Agenda", icon: Calendar },
     { href: "/profissional/administracao", label: "Administração", icon: Settings },
   ];
@@ -113,7 +120,7 @@ export function ProfissionalShellLayout({
   return (
     <div className="flex min-h-[calc(100vh-36px)] w-full bg-[var(--vertice-shell,#363636)] text-[var(--vertice-texto,#363636)]">
       {/* SIDEBAR FIXA À ESQUERDA (#363636) */}
-      <aside className="sticky top-9 flex h-[calc(100vh-36px)] w-56 shrink-0 flex-col justify-between bg-[var(--vertice-shell,#363636)] text-[#F3F3F3] select-none">
+      <aside className={`sticky ${hasMasterBar ? "top-9 h-[calc(100vh-36px)]" : "top-0 h-screen"} flex w-56 shrink-0 flex-col justify-between bg-[var(--vertice-shell,#363636)] text-[#F3F3F3] select-none`}>
         <div>
           {/* Logo Vértice (2x e transparente) */}
           <div className="px-2 pt-3 pb-2 text-center">
@@ -188,7 +195,7 @@ export function ProfissionalShellLayout({
       <div className="flex min-w-0 flex-1 flex-col bg-[var(--vertice-shell,#363636)]">
         {/* HEADER FIXO */}
         <header
-          className="sticky top-9 z-40 flex h-[92px] shrink-0 items-center justify-between gap-4 px-6 text-white"
+          className={`sticky ${hasMasterBar ? "top-9" : "top-0"} z-40 flex h-[92px] shrink-0 items-center justify-between gap-4 px-6 text-white`}
           style={{
             background: "linear-gradient(90deg, #363636 0%, #3E4266 55%, #4845D2 100%)",
           }}

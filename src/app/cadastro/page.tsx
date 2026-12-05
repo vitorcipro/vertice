@@ -1,21 +1,26 @@
 import type { Metadata } from "next";
-import { CadastroForm } from "@/components/auth/cadastro-form";
-import { Screen } from "@/components/screen";
 import { VerticeLogo } from "@/components/vertice-logo";
+import { CadastroPorPerfil } from "@/components/auth/cadastro-por-perfil";
 
 export const metadata: Metadata = {
-  title: "Cadastro",
+  title: "Criar conta • Vértice",
 };
 
-export default function PaginaCadastro() {
+export default async function PaginaCadastro({
+  searchParams,
+}: {
+  searchParams: Promise<{ codigo?: string }>;
+}) {
+  const params = await searchParams;
   return (
-    <Screen
-      title="Criar conta"
-      description="Comece o plano da sua família. Os dados do menor só são tratados com o seu consentimento."
-    ><div className="mb-4 flex justify-center">
-    <VerticeLogo variant="plain" size="md" withSlogan />
-  </div>
-      <CadastroForm />
-    </Screen>
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-[#EAF2FB] px-4 py-8 text-[#1F3F7A]">
+      <div className="w-full max-w-md rounded-3xl border border-[#5A94D4]/25 bg-white p-6 shadow-md">
+        <div className="mb-4 flex flex-col items-center text-center">
+          <VerticeLogo variant="plain" size="sm" withSlogan className="mb-2" />
+          <h1 className="text-lg font-extrabold text-[#1F3F7A]">Criar sua conta no Vértice</h1>
+        </div>
+        <CadastroPorPerfil codigoInicial={params?.codigo || ""} />
+      </div>
+    </main>
   );
 }

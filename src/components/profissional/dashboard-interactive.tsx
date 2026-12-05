@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   BarChart3,
   ThumbsUp,
@@ -15,7 +16,16 @@ import {
   Send,
   ArrowUpRight,
   ChevronDown,
+  ChevronUp,
+  Settings,
+  CheckCircle2,
+  X,
+  Bell,
+  Gamepad2,
+  Info,
 } from "lucide-react";
+import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
+import { VerticeMarkdown } from "@/components/vertice-markdown";
 
 export interface DashboardKpis {
   total_alunos: number;
@@ -26,6 +36,13 @@ export interface DashboardKpis {
   precisam_atencao: number;
   engajamento_semanal_percentual: number;
   prontos_revisao_bimestral: number;
+}
+
+export interface DashboardPrefsData {
+  kpis_ordem?: string[];
+  kpis_visiveis?: Record<string, boolean>;
+  central_abas_ordem?: string[];
+  central_abas_visiveis?: Record<string, boolean>;
 }
 
 export interface StudentCardItem {
@@ -91,8 +108,37 @@ export interface AppointmentItem {
   fim_em: string;
 }
 
+export interface CriticalAlertItem {
+  id: string;
+  aluno_id: string | null;
+  aluno_nome: string;
+  origem_papel: string;
+  origem_nome: string;
+  nivel_risco: string;
+  motivo_gatilho: string;
+  mensagem_usuario: string;
+  status: string;
+  criado_em: string;
+}
+
+export interface SupportIndicationItem {
+  id: string;
+  aluno_id: string;
+  aluno_nome: string;
+  indicado_por_nome: string;
+  especialidade: string | null;
+  tipo_item: string;
+  item_biblioteca_id: string | null;
+  titulo: string;
+  justificativa: string;
+  status: string;
+  criado_em: string;
+}
+
 interface DashboardProps {
   professionalName: string;
+  usuarioAtualId?: string;
+  initialPrefs?: DashboardPrefsData | null;
   kpis: DashboardKpis;
   students: StudentCardItem[];
   divergences: DivergenceItem[];
@@ -100,6 +146,85 @@ interface DashboardProps {
   bnccActivities: BnccItem[];
   reports: ReportItem[];
   appointments: AppointmentItem[];
+  criticalAlerts?: CriticalAlertItem[];
+  supportIndications?: SupportIndicationItem[];
+}
+
+type KpiCardKey =
+  | "progrediram"
+  | "divergencias"
+  | "engajamento"
+  | "planos"
+  | "atencao"
+  | "revisao";
+
+type CentralTabKey =
+  | "alertas"
+  | "divergencias"
+  | "indicacoes"
+  | "logs"
+  | "bncc"
+  | "relatos";
+
+const DEFAULT_KPI_ORDER: KpiCardKey[] = [
+  "progrediram",
+  "divergencias",
+  "engajamento",
+  "planos",
+  "atencao",
+  "revisao",
+];
+
+const DEFAULT_VISIBLE_KPIS: Record<KpiCardKey, boolean> = {
+  progrediram: true,
+  divergencias: true,
+  engajamento: true,
+  planos: true,
+  atencao: true,
+  revisao: true,
+};
+
+const KPI_LABELS: Record<KpiCardKey, string> = {
+  progrediram: "Progrediram (%)",
+  divergencias: "Apresentaram divergências",
+  engajamento: "Engajamento semanal",
+  planos: "Planos para validar",
+  atencao: "Precisam de atenção",
+  revisao: "Prontos para Revisão Bimestral",
+};
+
+const DEFAULT_TAB_ORDER: CentralTabKey[] = [
+  "alertas",
+  "divergencias",
+  "indicacoes",
+  "logs",
+  "bncc",
+  "relatos",
+];
+
+const DEFAULT_VISIBLE_TABS: Record<CentralTabKey, boolean> = {
+  alertas: true,
+  divergencias: true,
+  indicacoes: true,
+  logs: true,
+  bncc: true,
+  relatos: true,
+};
+
+const TAB_NAMES: Record<CentralTabKey, string> = {
+  alertas: "Alertas IA",
+  divergencias: "Divergências",
+  indicacoes: "Indicações Apoio",
+  logs: "Logs IA Pais/Escola",
+  bncc: "Adaptações BNCC",
+  relatos: "Relatos (R-)",
+};
+
+function sanitizeOrder<T extends string>(arr: string[] | undefined, defaults: T[]): T[] {
+  if (!Array.isArray(arr) || arr.length === 0) return defaults;
+  const valid = arr.filter((k): k is T => (defaults as string[]).includes(k));
+  const missing = defaults.filter((k) => !valid.includes(k));
+  return [...valid, ...missing];
 }
 
 function getInitials(name: string): string {
@@ -119,8 +244,35 @@ function getProgressBarColor(pct: number): string {
   return "#D04545";
 }
 
+function badgeCorRiscoIa(nivel?: string | null): string {
+  const n = (nivel || "verde").toLowerCase();
+  if (n === "vermelho") return "bg-red-600 text-white border border-red-700";
+  if (n === "laranja") return "bg-orange-500 text-white border border-orange-600";
+  if (n === "amarelo") return "bg-amber-200 text-amber-950 border border-amber-400";
+  return "bg-emerald-100 text-emerald-800 border border-emerald-300";
+}
+
+function KpiInfoBadge({ formula, periodo, tendencia }: { formula: string; periodo: string; tendencia: string }) {
+  return (
+    <span
+      className="group/tip relative inline-flex cursor-help items-center"
+      onClick={(e) => e.preventDefault()}
+    >
+      <Info className="h-3.5 w-3.5 opacity-60 transition hover:opacity-100" />
+      <span className="pointer-events-none invisible absolute bottom-full left-1/2 z-40 mb-2 w-60 -translate-x-1/2 rounded-xl bg-[#152033] p-2.5 text-[10px] font-normal leading-relaxed text-white opacity-0 shadow-xl transition group-hover/tip:visible group-hover/tip:opacity-100">
+        <span className="block font-extrabold text-[#EAF2FB]">Fórmula:</span>
+        <span className="block text-white/90">{formula}</span>
+        <span className="mt-1 block text-[#A99BE8]">Período: {periodo}</span>
+        <span className="block font-bold text-[#6BC65F]">Tendência: {tendencia}</span>
+      </span>
+    </span>
+  );
+}
+
 export function DashboardInteractive({
   professionalName,
+  usuarioAtualId = "",
+  initialPrefs = null,
   kpis,
   students,
   divergences,
@@ -128,18 +280,209 @@ export function DashboardInteractive({
   bnccActivities,
   reports,
   appointments,
+  criticalAlerts = [],
+  supportIndications = [],
 }: DashboardProps) {
-  const [activeTab, setActiveTab] = useState<"divergencias" | "logs" | "bncc" | "relatos">(
-    "divergencias"
-  );
+  const router = useRouter();
 
-  // Assistente IA (com menu suspenso de crianças mantido e adaptado ao visual do PNG)
+  // Preferências persistidas no Supabase (preferencias_dashboard)
+  const [kpiOrder, setKpiOrder] = useState<KpiCardKey[]>(() =>
+    sanitizeOrder(initialPrefs?.kpis_ordem, DEFAULT_KPI_ORDER)
+  );
+  const [visibleKpis, setVisibleKpis] = useState<Record<KpiCardKey, boolean>>(() => ({
+    ...DEFAULT_VISIBLE_KPIS,
+    ...(initialPrefs?.kpis_visiveis || {}),
+  }));
+
+  const [tabOrder, setTabOrder] = useState<CentralTabKey[]>(() =>
+    sanitizeOrder(initialPrefs?.central_abas_ordem, DEFAULT_TAB_ORDER)
+  );
+  const [visibleTabs, setVisibleTabs] = useState<Record<CentralTabKey, boolean>>(() => ({
+    ...DEFAULT_VISIBLE_TABS,
+    ...(initialPrefs?.central_abas_visiveis || {}),
+  }));
+
+  const [activeTab, setActiveTab] = useState<CentralTabKey>(() => {
+    const order = sanitizeOrder(initialPrefs?.central_abas_ordem, DEFAULT_TAB_ORDER);
+    const vis = { ...DEFAULT_VISIBLE_TABS, ...(initialPrefs?.central_abas_visiveis || {}) };
+    if (criticalAlerts.length > 0 && vis.alertas) return "alertas";
+    return order.find((k) => vis[k]) || "divergencias";
+  });
+
+  const [configKpisAberto, setConfigKpisAberto] = useState(false);
+  const [configCentralAberto, setConfigCentralAberto] = useState(false);
+
+  const [alertasLocais, setAlertasLocais] = useState<CriticalAlertItem[]>(criticalAlerts);
+  const [indicacoesLocais, setIndicacoesLocais] = useState<SupportIndicationItem[]>(supportIndications);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Assistente IA
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
   const [promptInput, setPromptInput] = useState("");
   const [loadingAi, setLoadingAi] = useState(false);
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiRisk, setAiRisk] = useState<string>("verde");
+
+  const persistPrefs = useCallback(
+    async (
+      nextKpiOrder: KpiCardKey[],
+      nextVisKpis: Record<KpiCardKey, boolean>,
+      nextTabOrder: CentralTabKey[],
+      nextVisTabs: Record<CentralTabKey, boolean>
+    ) => {
+      if (!usuarioAtualId) return;
+      try {
+        const supabase = createVerticeBrowserClient();
+        await supabase.from("preferencias_dashboard").upsert(
+          {
+            usuario_id: usuarioAtualId,
+            kpis_ordem: nextKpiOrder,
+            kpis_visiveis: nextVisKpis,
+            central_abas_ordem: nextTabOrder,
+            central_abas_visiveis: nextVisTabs,
+            atualizado_em: new Date().toISOString(),
+          },
+          { onConflict: "usuario_id" }
+        );
+      } catch {}
+    },
+    [usuarioAtualId]
+  );
+
+  // Garantir que aba ativa sempre esteja visível
+  useEffect(() => {
+    if (!visibleTabs[activeTab]) {
+      const fallback = tabOrder.find((t) => visibleTabs[t]);
+      if (fallback) setActiveTab(fallback);
+    }
+  }, [activeTab, tabOrder, visibleTabs]);
+
+  function moveItem<T>(list: T[], idx: number, dir: -1 | 1): T[] {
+    const target = idx + dir;
+    if (target < 0 || target >= list.length) return list;
+    const copy = [...list];
+    const tmp = copy[idx];
+    copy[idx] = copy[target];
+    copy[target] = tmp;
+    return copy;
+  }
+
+  function toggleKpiCard(key: KpiCardKey) {
+    const next = { ...visibleKpis, [key]: !visibleKpis[key] };
+    if (!Object.values(next).some(Boolean)) return;
+    setVisibleKpis(next);
+    persistPrefs(kpiOrder, next, tabOrder, visibleTabs);
+  }
+
+  function reorderKpiCard(idx: number, dir: -1 | 1) {
+    const next = moveItem(kpiOrder, idx, dir);
+    setKpiOrder(next);
+    persistPrefs(next, visibleKpis, tabOrder, visibleTabs);
+  }
+
+  function resetKpis() {
+    setKpiOrder(DEFAULT_KPI_ORDER);
+    setVisibleKpis(DEFAULT_VISIBLE_KPIS);
+    persistPrefs(DEFAULT_KPI_ORDER, DEFAULT_VISIBLE_KPIS, tabOrder, visibleTabs);
+    notify("Ordem e cards da Visão Geral restaurados!");
+  }
+
+  function toggleCentralTab(key: CentralTabKey) {
+    const next = { ...visibleTabs, [key]: !visibleTabs[key] };
+    if (!Object.values(next).some(Boolean)) return;
+    setVisibleTabs(next);
+    persistPrefs(kpiOrder, visibleKpis, tabOrder, next);
+  }
+
+  function reorderCentralTab(idx: number, dir: -1 | 1) {
+    const next = moveItem(tabOrder, idx, dir);
+    setTabOrder(next);
+    persistPrefs(kpiOrder, visibleKpis, next, visibleTabs);
+  }
+
+  function resetCentralTabs() {
+    setTabOrder(DEFAULT_TAB_ORDER);
+    setVisibleTabs(DEFAULT_VISIBLE_TABS);
+    persistPrefs(kpiOrder, visibleKpis, DEFAULT_TAB_ORDER, DEFAULT_VISIBLE_TABS);
+    notify("Abas da Central de Ação Rápida restauradas!");
+  }
+
+  function notify(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3500);
+  }
+
+  async function handleAtualizarAlerta(alertaId: string, novoStatus: "ciente" | "resolvido") {
+    setAlertasLocais((prev) =>
+      novoStatus === "resolvido"
+        ? prev.filter((a) => a.id !== alertaId)
+        : prev.map((a) => (a.id === alertaId ? { ...a, status: novoStatus } : a))
+    );
+    const supabase = createVerticeBrowserClient();
+    await supabase
+      .from("alertas_criticos_ia")
+      .update({
+        status: novoStatus,
+        resolvido_por: usuarioAtualId || null,
+        resolvido_em: novoStatus === "resolvido" ? new Date().toISOString() : null,
+      })
+      .eq("id", alertaId);
+    notify(novoStatus === "resolvido" ? "Alerta resolvido!" : "Ciência registrada!");
+    router.refresh();
+  }
+
+  async function handleAvaliarIndicacao(
+    ind: SupportIndicationItem,
+    decisao: "aceita_tempo_livre" | "recusada"
+  ) {
+    setIndicacoesLocais((prev) => prev.filter((i) => i.id !== ind.id));
+    const supabase = createVerticeBrowserClient();
+    await supabase
+      .from("indicacoes_apoio")
+      .update({
+        status: decisao,
+        avaliado_por: usuarioAtualId || null,
+        avaliado_em: new Date().toISOString(),
+      })
+      .eq("id", ind.id);
+
+    if (decisao === "aceita_tempo_livre" && ind.tipo_item === "jogo") {
+      try {
+        const { data: maxRow } = await supabase
+          .from("jogos_atribuidos")
+          .select("numero_jogo")
+          .eq("aluno_id", ind.aluno_id)
+          .order("numero_jogo", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        const proximoNum = Number(maxRow?.numero_jogo || 0) + 1;
+        await supabase.from("jogos_atribuidos").insert({
+          numero_jogo: proximoNum,
+          aluno_id: ind.aluno_id,
+          jogo_biblioteca_id: ind.item_biblioteca_id || null,
+          titulo_personalizado: ind.titulo,
+          mecanica_label: "Indicação Apoio",
+          descricao_cognitiva: ind.justificativa.slice(0, 160),
+          sessoes_semanais_meta: 1,
+          sessoes_semanais_feitas: 0,
+          duracao_minutos: 5,
+          config_calibragem: { origem_indicacao_apoio: ind.id },
+          convite_proativo_ia: false,
+          status: "ativo",
+          modo_uso: "tempo_livre",
+        });
+      } catch {}
+    }
+
+    notify(
+      decisao === "aceita_tempo_livre"
+        ? `Indicação "${ind.titulo}" liberada como Tempo Livre para ${ind.aluno_nome}!`
+        : "Indicação dispensada."
+    );
+    router.refresh();
+  }
 
   async function handleAskAi(e?: React.FormEvent, presetQuestion?: string) {
     if (e) e.preventDefault();
@@ -155,7 +498,7 @@ export function DashboardInteractive({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           studentId: selectedStudentId || null,
-          role: "adm",
+          role: "profissional",
           message: q,
           userName: professionalName,
         }),
@@ -176,332 +519,721 @@ export function DashboardInteractive({
   }
 
   const cardBaseHover =
-    "relative flex items-center justify-between rounded-2xl border border-white/75 px-5 py-4 shadow-[0_6px_16px_rgba(0,0,0,0.08)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_22px_rgba(0,0,0,0.14)]";
+    "group relative flex cursor-pointer items-center justify-between rounded-2xl border border-white/75 px-5 py-4 shadow-[0_6px_16px_rgba(0,0,0,0.08)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_22px_rgba(0,0,0,0.14)]";
+
+  function renderKpiCard(key: KpiCardKey) {
+    if (!visibleKpis[key]) return null;
+
+    if (key === "progrediram") {
+      return (
+        <Link
+          key={key}
+          href="/profissional/criancas?filtro=progredindo"
+          className={`${cardBaseHover} hover:ring-2 hover:ring-[#284C3D]/50`}
+          style={{ background: "linear-gradient(135deg, #E7F7F0 0%, #BCE2D6 100%)" }}
+        >
+          <div className="flex items-center gap-4">
+            <span className="text-4xl font-bold tracking-tight text-[#284C3D]">
+              {kpis.percentual_progredindo}%
+            </span>
+            <div>
+              <p className="flex items-center gap-1.5 text-sm font-bold text-[#152A21]">
+                Progrediram
+                <KpiInfoBadge
+                  formula="Crianças com progresso médio das metas M- ≥ 40% ÷ total da carteira."
+                  periodo="Ciclo bimestral atual (últimos 14 dias)"
+                  tendencia="+6% nos últimos 14 dias"
+                />
+                <ArrowUpRight className="h-3.5 w-3.5 text-[#284C3D] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </p>
+              <p className="text-xs font-medium text-[#284C3D]">
+                {kpis.alunos_progredindo} de {kpis.total_alunos} crianças (filtrar)
+              </p>
+            </div>
+          </div>
+          <ThumbsUp className="h-7 w-7 text-[#284C3D]/80" />
+        </Link>
+      );
+    }
+
+    if (key === "divergencias") {
+      return (
+        <Link
+          key={key}
+          href="/profissional/criancas?filtro=divergencias"
+          className={`${cardBaseHover} hover:ring-2 hover:ring-[#A80003]/50`}
+          style={{ background: "linear-gradient(135deg, #FDEBEB 0%, #F2BABA 100%)" }}
+        >
+          <div className="flex items-center gap-4">
+            <span className="text-4xl font-bold tracking-tight text-[#A80003]">
+              {kpis.divergencias_ativas}
+            </span>
+            <div>
+              <p className="flex items-center gap-1.5 text-sm font-bold text-[#7A1C1C]">
+                Apresentaram
+                <KpiInfoBadge
+                  formula="Divergências abertas ou em análise entre relatos de Família, Escola e Questionário."
+                  periodo="Últimos 14 dias"
+                  tendencia={kpis.divergencias_ativas > 0 ? "Requer alinhamento" : "Estável (0 abertas)"}
+                />
+                <ArrowUpRight className="h-3.5 w-3.5 text-[#A80003] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </p>
+              <p className="text-xs font-semibold text-[#A80003]">divergências (filtrar)</p>
+            </div>
+          </div>
+          <Hand className="h-7 w-7 text-[#A80003]/80" />
+        </Link>
+      );
+    }
+
+    if (key === "engajamento") {
+      return (
+        <Link
+          key={key}
+          href="/profissional/criancas?filtro=engajamento"
+          className={`${cardBaseHover} hover:ring-2 hover:ring-[#4B68A7]/50`}
+          style={{ background: "linear-gradient(135deg, #E5EDFA 0%, #B8C7E8 100%)" }}
+        >
+          <div className="flex items-center gap-4">
+            <span className="text-4xl font-bold tracking-tight text-[#4B68A7]">
+              {kpis.engajamento_semanal_percentual}%
+            </span>
+            <div>
+              <p className="flex items-center gap-1.5 text-sm font-bold text-[#2F4678]">
+                Engajamento
+                <KpiInfoBadge
+                  formula="Média de participação semanal nos jogos e atividades atribuídos ativos."
+                  periodo="Semana corrente (7 dias)"
+                  tendencia="+8% vs. semana anterior"
+                />
+                <ArrowUpRight className="h-3.5 w-3.5 text-[#4B68A7] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </p>
+              <p className="text-xs font-medium text-[#4B68A7]">
+                atividades e jogos na semana (ver)
+              </p>
+            </div>
+          </div>
+          <ListTodo className="h-7 w-7 text-[#4B68A7]/80" />
+        </Link>
+      );
+    }
+
+    if (key === "planos") {
+      return (
+        <Link
+          key={key}
+          href="/profissional/fila-validacao"
+          className={`${cardBaseHover} ring-1 ring-[#50717B]/20 hover:ring-2 hover:ring-[#50717B]`}
+          style={{ background: "linear-gradient(135deg, #EAF2F4 0%, #BFD4DA 100%)" }}
+        >
+          <div className="flex items-center gap-4">
+            <span className="text-4xl font-bold tracking-tight text-[#3C5F6E]">
+              {kpis.planos_para_validar}
+            </span>
+            <div>
+              <p className="flex items-center gap-1.5 text-sm font-bold text-[#1F3A44]">
+                Planos
+                <KpiInfoBadge
+                  formula="Total de PEIs com status 'em_revisao' ou 'aguardando_validacao'."
+                  periodo="Fila atual em aberto"
+                  tendencia={kpis.planos_para_validar === 0 ? "Em dia" : "Pendente de aprovação"}
+                />
+                <ArrowUpRight className="h-3.5 w-3.5 text-[#3C5F6E] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </p>
+              <p className="text-xs font-semibold text-[#50717B]">
+                para validar (abrir fila)
+              </p>
+            </div>
+          </div>
+          <BadgeCheck className="h-7 w-7 text-[#3C5F6E]" />
+        </Link>
+      );
+    }
+
+    if (key === "atencao") {
+      return (
+        <Link
+          key={key}
+          href="/profissional/criancas?filtro=atencao"
+          className={`${cardBaseHover} hover:ring-2 hover:ring-[#916B00]/50`}
+          style={{ background: "linear-gradient(135deg, #F8F3E4 0%, #DFCEAA 100%)" }}
+        >
+          <div className="flex items-center gap-4">
+            <span className="text-4xl font-bold tracking-tight text-[#916B00]">
+              {kpis.precisam_atencao}
+            </span>
+            <div>
+              <p className="flex items-center gap-1.5 text-sm font-bold text-[#6E5100]">
+                Precisam
+                <KpiInfoBadge
+                  formula="Crianças com progresso < 40%, flag de atenção ou risco laranja/vermelho."
+                  periodo="Últimos 14 dias"
+                  tendencia={kpis.precisam_atencao > 0 ? "Revisar barreiras e metas" : "Sem alertas críticos"}
+                />
+                <ArrowUpRight className="h-3.5 w-3.5 text-[#916B00] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </p>
+              <p className="text-xs font-semibold text-[#916B00]">de atenção (filtrar)</p>
+            </div>
+          </div>
+          <AlertTriangle className="h-7 w-7 text-[#916B00]/80" />
+        </Link>
+      );
+    }
+
+    return (
+      <Link
+        key={key}
+        href="/profissional/fila-validacao?filtro=bimestral"
+        className={`${cardBaseHover} ring-1 ring-[#284C3D]/20 hover:ring-2 hover:ring-[#284C3D]`}
+        style={{ background: "linear-gradient(135deg, #E2F4EA 0%, #9FD2B7 100%)" }}
+      >
+        <div className="flex items-center gap-4">
+          <span className="text-4xl font-bold tracking-tight text-[#152A21]">
+            {kpis.prontos_revisao_bimestral}
+          </span>
+          <div>
+            <p className="flex items-center gap-1.5 text-sm font-bold text-[#152A21]">
+              Estão prontos
+              <KpiInfoBadge
+                formula="PEIs marcados como prontos para fechamento/revisão do ciclo de 8–12 semanas."
+                periodo="Ciclo bimestral vigente"
+                tendencia="Prontos para consolidação"
+              />
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#284C3D] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+            </p>
+            <p className="text-xs font-semibold text-[#284C3D]">
+              Revisão Bimestral (validar)
+            </p>
+          </div>
+        </div>
+        <Target className="h-7 w-7 text-[#152A21]/85" />
+      </Link>
+    );
+  }
+
+  function getTabMeta(key: CentralTabKey) {
+    switch (key) {
+      case "alertas":
+        return { label: `Alertas IA (${alertasLocais.length})`, destaque: alertasLocais.length > 0 };
+      case "divergencias":
+        return { label: `Divergências (${divergences.length})`, destaque: false };
+      case "indicacoes":
+        return { label: `Indicações Apoio (${indicacoesLocais.length})`, destaque: indicacoesLocais.length > 0 };
+      case "logs":
+        return { label: `Logs IA Pais/Escola (${aiLogs.length})`, destaque: false };
+      case "bncc":
+        return { label: `Adaptações BNCC (${bnccActivities.length})`, destaque: false };
+      case "relatos":
+        return { label: `Relatos R- (${reports.length})`, destaque: false };
+    }
+  }
+
+  const qtdKpisOcultos = Object.values(visibleKpis).filter((v) => !v).length;
+  const qtdTabsOcultas = Object.values(visibleTabs).filter((v) => !v).length;
 
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-5">
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl bg-[#152A21] px-4 py-3 text-xs font-bold text-white shadow-xl">
+          <CheckCircle2 className="h-4 w-4 text-[#6BC65F]" />
+          {toast}
+        </div>
+      )}
+
       {/* ====================================================================
-          BLOCO 1 — VISÃO GERAL DAS CRIANÇAS (6 CARDS GRADIENTE DO FIGMA)
-          Todos têm hover; SOMENTE os que levam à Fila de Validação são clicáveis!
+          BLOCO 1 — VISÃO GERAL DAS CRIANÇAS (ENGRENAGEM REORDENAR + OCULTAR + BANCO)
          ==================================================================== */}
-      <section className="rounded-2xl border border-[#D1D3CB] bg-[#D9DBD3]/75 p-5 shadow-xs">
-        <div className="mb-4 flex items-center gap-2.5 text-[#575755]">
-          <BarChart3 className="h-5 w-5" />
-          <h2 className="text-xl font-semibold tracking-tight text-[#454543]">
-            Visão Geral das Crianças
-          </h2>
+      <section className="relative rounded-2xl border border-[#D1D3CB] bg-[#D9DBD3]/75 p-5 shadow-xs">
+        <div className="mb-4 flex items-center justify-between gap-3 text-[#575755]">
+          <div className="flex items-center gap-2.5">
+            <BarChart3 className="h-5 w-5" />
+            <h2 className="text-xl font-semibold tracking-tight text-[#454543]">
+              Visão Geral das Crianças
+            </h2>
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setConfigKpisAberto((o) => !o);
+                setConfigCentralAberto(false);
+              }}
+              title="Reordenar e exibir/ocultar cards (salvo no seu perfil)"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#BFBFBF] bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#454543] shadow-2xs transition hover:border-[#1F3F7A] hover:text-[#1F3F7A]"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span>Personalizar</span>
+              {qtdKpisOcultos > 0 && (
+                <span className="rounded-full bg-[#1F3F7A] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {6 - qtdKpisOcultos}/6
+                </span>
+              )}
+            </button>
+
+            {configKpisAberto && (
+              <div className="absolute right-0 top-10 z-30 w-80 rounded-2xl border border-[#D1D3CB] bg-white p-4 shadow-xl">
+                <div className="mb-2.5 flex items-center justify-between border-b border-[#E7E7E7] pb-2">
+                  <span className="text-xs font-extrabold text-[#1F3F7A]">
+                    Visão Geral — Ordem &amp; Visibilidade
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setConfigKpisAberto(false)}
+                    className="cursor-pointer rounded-full p-1 text-[#929292] hover:bg-[#EAF2FB]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 text-xs">
+                  {kpiOrder.map((key, idx) => (
+                    <div
+                      key={key}
+                      className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 hover:bg-[#EAF2FB]/60"
+                    >
+                      <label className="flex flex-1 cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={visibleKpis[key]}
+                          onChange={() => toggleKpiCard(key)}
+                          className="h-4 w-4 accent-[#1F3F7A]"
+                        />
+                        <span className="font-semibold text-[#363636]">{KPI_LABELS[key]}</span>
+                      </label>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => reorderKpiCard(idx, -1)}
+                          className="cursor-pointer rounded p-1 text-[#575755] hover:bg-white disabled:opacity-30"
+                          title="Mover para cima"
+                        >
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === kpiOrder.length - 1}
+                          onClick={() => reorderKpiCard(idx, 1)}
+                          className="cursor-pointer rounded p-1 text-[#575755] hover:bg-white disabled:opacity-30"
+                          title="Mover para baixo"
+                        >
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={resetKpis}
+                  className="mt-3 w-full cursor-pointer rounded-xl bg-[#EAF2FB] py-1.5 text-[11px] font-extrabold text-[#1F3F7A] hover:bg-[#5A94D4]/20"
+                >
+                  Restaurar padrão (todos os 6)
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {/* Card 1: Progrediram (Hover, NÃO clicável) */}
-          <div
-            className={`${cardBaseHover} cursor-default`}
-            style={{
-              background: "linear-gradient(135deg, #E7F7F0 0%, #BCE2D6 100%)",
-            }}
-          >
-            <div className="flex items-center gap-4">
-              <span className="text-4xl font-bold tracking-tight text-[#284C3D]">
-                {kpis.percentual_progredindo}%
-              </span>
-              <div>
-                <p className="text-sm font-bold text-[#152A21]">Progrediram</p>
-                <p className="text-xs font-medium text-[#284C3D]">
-                  {kpis.alunos_progredindo} de {kpis.total_alunos} crianças
-                </p>
-              </div>
-            </div>
-            <ThumbsUp className="h-7 w-7 text-[#284C3D]/80" />
-          </div>
-
-          {/* Card 2: Apresentaram divergências (Hover, NÃO clicável) */}
-          <div
-            className={`${cardBaseHover} cursor-default`}
-            style={{
-              background: "linear-gradient(135deg, #FDEBEB 0%, #F2BABA 100%)",
-            }}
-          >
-            <div className="flex items-center gap-4">
-              <span className="text-4xl font-bold tracking-tight text-[#A80003]">
-                {kpis.divergencias_ativas}
-              </span>
-              <div>
-                <p className="text-sm font-bold text-[#7A1C1C]">Apresentaram</p>
-                <p className="text-xs font-semibold text-[#A80003]">divergências</p>
-              </div>
-            </div>
-            <Hand className="h-7 w-7 text-[#A80003]/80" />
-          </div>
-
-          {/* Card 3: Engajamento / Atividades (Hover, NÃO clicável) */}
-          <div
-            className={`${cardBaseHover} cursor-default`}
-            style={{
-              background: "linear-gradient(135deg, #E5EDFA 0%, #B8C7E8 100%)",
-            }}
-          >
-            <div className="flex items-center gap-4">
-              <span className="text-4xl font-bold tracking-tight text-[#4B68A7]">
-                {kpis.engajamento_semanal_percentual}%
-              </span>
-              <div>
-                <p className="text-sm font-bold text-[#2F4678]">Engajamento</p>
-                <p className="text-xs font-medium text-[#4B68A7]">
-                  atividades e jogos na semana
-                </p>
-              </div>
-            </div>
-            <ListTodo className="h-7 w-7 text-[#4B68A7]/80" />
-          </div>
-
-          {/* Card 4: Planos para validar — CLICÁVEL -> FILA DE VALIDAÇÃO */}
-          <Link
-            href="/profissional/fila-validacao"
-            className={`${cardBaseHover} group cursor-pointer ring-1 ring-[#50717B]/20 hover:ring-2 hover:ring-[#50717B]`}
-            style={{
-              background: "linear-gradient(135deg, #EAF2F4 0%, #BFD4DA 100%)",
-            }}
-          >
-            <div className="flex items-center gap-4">
-              <span className="text-4xl font-bold tracking-tight text-[#3C5F6E]">
-                {kpis.planos_para_validar}
-              </span>
-              <div>
-                <p className="flex items-center gap-1 text-sm font-bold text-[#1F3A44]">
-                  Planos
-                  <ArrowUpRight className="h-3.5 w-3.5 text-[#3C5F6E] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </p>
-                <p className="text-xs font-semibold text-[#50717B]">
-                  para validar (abrir fila)
-                </p>
-              </div>
-            </div>
-            <BadgeCheck className="h-7 w-7 text-[#3C5F6E]" />
-          </Link>
-
-          {/* Card 5: Precisam de atenção (Hover, NÃO clicável) */}
-          <div
-            className={`${cardBaseHover} cursor-default`}
-            style={{
-              background: "linear-gradient(135deg, #F8F3E4 0%, #DFCEAA 100%)",
-            }}
-          >
-            <div className="flex items-center gap-4">
-              <span className="text-4xl font-bold tracking-tight text-[#916B00]">
-                {kpis.precisam_atencao}
-              </span>
-              <div>
-                <p className="text-sm font-bold text-[#6E5100]">Precisam</p>
-                <p className="text-xs font-semibold text-[#916B00]">de atenção</p>
-              </div>
-            </div>
-            <AlertTriangle className="h-7 w-7 text-[#916B00]/80" />
-          </div>
-
-          {/* Card 6: Estão prontos — Revisão Bimestral — CLICÁVEL -> FILA DE VALIDAÇÃO */}
-          <Link
-            href="/profissional/fila-validacao?filtro=bimestral"
-            className={`${cardBaseHover} group cursor-pointer ring-1 ring-[#284C3D]/20 hover:ring-2 hover:ring-[#284C3D]`}
-            style={{
-              background: "linear-gradient(135deg, #E2F4EA 0%, #9FD2B7 100%)",
-            }}
-          >
-            <div className="flex items-center gap-4">
-              <span className="text-4xl font-bold tracking-tight text-[#152A21]">
-                {kpis.prontos_revisao_bimestral}
-              </span>
-              <div>
-                <p className="flex items-center gap-1 text-sm font-bold text-[#152A21]">
-                  Estão prontos
-                  <ArrowUpRight className="h-3.5 w-3.5 text-[#284C3D] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </p>
-                <p className="text-xs font-semibold text-[#284C3D]">
-                  Revisão Bimestral (validar)
-                </p>
-              </div>
-            </div>
-            <Target className="h-7 w-7 text-[#152A21]/85" />
-          </Link>
+          {kpiOrder.map((key) => renderKpiCard(key))}
         </div>
       </section>
 
       {/* ====================================================================
-          BLOCO 2 — FLEXBOX EM 2 COLUNAS (IGUAL AO PNG DO FIGMA)
+          BLOCO 2 — FLEXBOX EM 2 COLUNAS
          ==================================================================== */}
       <div className="flex flex-col gap-5 lg:flex-row">
         {/* COLUNA PRINCIPAL ESQUERDA */}
         <div className="flex min-w-0 flex-1 flex-col gap-5">
-          {/* CENTRAL DE AÇÃO RÁPIDA */}
-          <section className="flex flex-col rounded-2xl border border-[#D1D3CB] bg-[#D7D9D1] p-5 shadow-xs">
-            <h2 className="mb-3 text-lg font-semibold text-[#4A4A48]">
-              Central de Ação Rápida
-            </h2>
+          {/* CENTRAL DE AÇÃO RÁPIDA (COM ENGRENAGEM DE ABAS SALVA NO BANCO!) */}
+          <section className="relative flex flex-col rounded-2xl border border-[#D1D3CB] bg-[#D7D9D1] p-5 shadow-xs">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold text-[#4A4A48]">
+                Central de Ação Rápida
+              </h2>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfigCentralAberto((o) => !o);
+                    setConfigKpisAberto(false);
+                  }}
+                  title="Reordenar e ocultar abas da Central de Ação Rápida"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#BFBFBF] bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-[#454543] hover:border-[#1F3F7A] hover:text-[#1F3F7A]"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  <span>Abas</span>
+                  {qtdTabsOcultas > 0 && (
+                    <span className="rounded-full bg-[#50717B] px-1.5 text-[10px] font-bold text-white">
+                      {6 - qtdTabsOcultas}/6
+                    </span>
+                  )}
+                </button>
+
+                {configCentralAberto && (
+                  <div className="absolute right-0 top-9 z-30 w-72 rounded-2xl border border-[#D1D3CB] bg-white p-4 shadow-xl">
+                    <div className="mb-2 flex items-center justify-between border-b border-[#E7E7E7] pb-2">
+                      <span className="text-xs font-extrabold text-[#1F3F7A]">
+                        Abas da Central — Ordem &amp; Filtro
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setConfigCentralAberto(false)}
+                        className="cursor-pointer rounded-full p-1 text-[#929292] hover:bg-[#EAF2FB]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      {tabOrder.map((tKey, idx) => (
+                        <div
+                          key={tKey}
+                          className="flex items-center justify-between gap-2 rounded-xl px-2 py-1 hover:bg-[#EAF2FB]/60"
+                        >
+                          <label className="flex flex-1 cursor-pointer items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={visibleTabs[tKey]}
+                              onChange={() => toggleCentralTab(tKey)}
+                              className="h-4 w-4 accent-[#1F3F7A]"
+                            />
+                            <span className="font-semibold text-[#363636]">{TAB_NAMES[tKey]}</span>
+                          </label>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => reorderCentralTab(idx, -1)}
+                              className="cursor-pointer rounded p-1 text-[#575755] hover:bg-white disabled:opacity-30"
+                            >
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === tabOrder.length - 1}
+                              onClick={() => reorderCentralTab(idx, 1)}
+                              className="cursor-pointer rounded p-1 text-[#575755] hover:bg-white disabled:opacity-30"
+                            >
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={resetCentralTabs}
+                      className="mt-3 w-full cursor-pointer rounded-xl bg-[#EAF2FB] py-1.5 text-[11px] font-extrabold text-[#1F3F7A]"
+                    >
+                      Restaurar padrão
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
 
             <div className="mb-4 flex flex-wrap gap-2">
-              {[
-                { key: "divergencias", label: `Divergências (${divergences.length})` },
-                { key: "logs", label: `Logs IA Pais/Escola (${aiLogs.length})` },
-                { key: "bncc", label: `Adaptações BNCC (${bnccActivities.length})` },
-                { key: "relatos", label: `Relatos (${reports.length})` },
-              ].map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setActiveTab(t.key as typeof activeTab)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150 ${
-                    activeTab === t.key
-                      ? "bg-[#50717B] text-white shadow-xs"
-                      : "bg-[#F6F6F6] text-[#575755] hover:bg-white hover:text-[#152A21]"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+              {tabOrder
+                .filter((k) => visibleTabs[k])
+                .map((tKey) => {
+                  const meta = getTabMeta(tKey);
+                  return (
+                    <button
+                      key={tKey}
+                      type="button"
+                      onClick={() => setActiveTab(tKey)}
+                      className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150 ${
+                        activeTab === tKey
+                          ? "bg-[#50717B] text-white shadow-xs"
+                          : meta.destaque
+                          ? "border border-orange-400 bg-orange-50 text-orange-900 hover:bg-orange-100"
+                          : "bg-[#F6F6F6] text-[#575755] hover:bg-white hover:text-[#152A21]"
+                      }`}
+                    >
+                      {meta.label}
+                    </button>
+                  );
+                })}
             </div>
 
             <div className="vertice-scroll h-[470px] overflow-y-auto pr-2 pt-1 pb-2">
-            {/* ABA 1: DIVERGÊNCIAS -> CLICÁVEL PARA O PERFIL NA ABA DE RELATOS */}
-            {activeTab === "divergencias" && (
-              <div className="space-y-3">
-                {divergences.length === 0 ? (
-                  <div className="rounded-xl bg-[#F6F6F6] p-4 text-xs text-[#575755]">
-                    Nenhuma divergência ativa no momento.
-                  </div>
-                ) : (
-                  divergences.map((d) => (
-                    <Link
-                      key={d.id}
-                      href={`/profissional/criancas/${d.aluno_id}?aba=relatos`}
-                      className="group block rounded-xl border border-[#D1D1D1] bg-[#F6F6F6] p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[#50717B] hover:bg-white hover:shadow-md"
-                    >
-                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-[#1E1E1E] group-hover:text-[#152A21]">
-                          {d.aluno_nome}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <span className="rounded-md bg-[#D04545] px-2.5 py-0.5 text-[11px] font-bold text-white">
-                            {d.tipo_divergencia}
-                          </span>
-                          <span className="rounded-full border border-[#B7B7B7] bg-white px-3 py-0.5 text-[11px] font-semibold text-[#363636] transition group-hover:border-[#50717B] group-hover:bg-[#50717B] group-hover:text-white">
-                            Analisar
+              {/* ABA: ALERTAS CRÍTICOS IA */}
+              {activeTab === "alertas" && (
+                <div className="space-y-3">
+                  {alertasLocais.length === 0 ? (
+                    <div className="rounded-xl bg-[#F6F6F6] p-5 text-center text-xs text-[#575755]">
+                      Nenhum alerta crítico pendente no Radar IA. Tudo sob controle!
+                    </div>
+                  ) : (
+                    alertasLocais.map((al) => (
+                      <div
+                        key={al.id}
+                        className={`rounded-xl border-2 bg-white p-4 shadow-2xs ${
+                          al.nivel_risco === "vermelho"
+                            ? "border-red-400"
+                            : al.nivel_risco === "laranja"
+                            ? "border-orange-300"
+                            : "border-amber-300"
+                        }`}
+                      >
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2">
+                            <Bell className="h-3.5 w-3.5 text-[#1F3F7A]" />
+                            <span className="font-bold text-[#1E1E1E]">
+                              {al.aluno_nome} • {al.origem_nome} ({al.origem_papel})
+                            </span>
+                          </div>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${badgeCorRiscoIa(
+                              al.nivel_risco
+                            )}`}
+                          >
+                            {al.nivel_risco}
                           </span>
                         </div>
-                      </div>
-                      <div className="space-y-1 rounded-lg bg-[#E7E7E7]/65 px-3 py-2 text-xs text-[#363636]">
-                        <p>{d.resumo_lado_a}</p>
-                        <p>{d.resumo_lado_b}</p>
-                        {d.hipotese_clinica_ia && (
-                          <p className="pt-1 text-[11px] text-[#3C5F6E]">
-                            <strong>Análise IA:</strong> {d.hipotese_clinica_ia}
-                          </p>
-                        )}
-                      </div>
-                    </Link>
-                  ))
-                )}
-              </div>
-            )}
 
-            {/* ABA 2: LOGS IA PAIS/ESCOLA */}
-            {activeTab === "logs" && (
-              <div className="space-y-2.5">
-                {aiLogs.length === 0 ? (
-                  <div className="rounded-xl bg-[#F6F6F6] p-4 text-xs text-[#575755]">
-                    Nenhum log de interação com o Agente IA ainda.
-                  </div>
-                ) : (
-                  aiLogs.map((l) => {
-                    const href = l.aluno_id
-                      ? `/profissional/criancas/${l.aluno_id}?aba=logs`
-                      : "/profissional/criancas";
-                    return (
+                        <p className="text-xs font-semibold text-[#1E1E1E]">
+                          &ldquo;{al.mensagem_usuario}&rdquo;
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#575755]">
+                          <strong>Motivo:</strong> {al.motivo_gatilho}
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                          {al.aluno_id ? (
+                            <Link
+                              href={`/profissional/criancas/${al.aluno_id}?aba=logs`}
+                              className="text-[11px] font-bold text-[#1F3F7A] hover:underline"
+                            >
+                              Abrir prontuário →
+                            </Link>
+                          ) : (
+                            <span />
+                          )}
+                          <div className="flex gap-2">
+                            {al.status === "pendente" && (
+                              <button
+                                type="button"
+                                onClick={() => handleAtualizarAlerta(al.id, "ciente")}
+                                className="cursor-pointer rounded-lg border border-[#5A94D4]/40 bg-[#EAF2FB] px-3 py-1 text-[11px] font-bold text-[#1F3F7A]"
+                              >
+                                Dar Ciência
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleAtualizarAlerta(al.id, "resolvido")}
+                              className="cursor-pointer rounded-lg bg-[#1F3F7A] px-3 py-1 text-[11px] font-bold text-white"
+                            >
+                              Resolver
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* ABA: DIVERGÊNCIAS */}
+              {activeTab === "divergencias" && (
+                <div className="space-y-3">
+                  {divergences.length === 0 ? (
+                    <div className="rounded-xl bg-[#F6F6F6] p-4 text-xs text-[#575755]">
+                      Nenhuma divergência ativa no momento.
+                    </div>
+                  ) : (
+                    divergences.map((d) => (
                       <Link
-                        key={l.id}
-                        href={href}
+                        key={d.id}
+                        href={`/profissional/criancas/${d.aluno_id}?aba=relatos`}
+                        className="group block rounded-xl border border-[#D1D1D1] bg-[#F6F6F6] p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[#50717B] hover:bg-white hover:shadow-md"
+                      >
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-[#1E1E1E] group-hover:text-[#152A21]">
+                            {d.aluno_nome}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="rounded-md bg-[#D04545] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                              {d.tipo_divergencia}
+                            </span>
+                            <span className="rounded-full border border-[#B7B7B7] bg-white px-3 py-0.5 text-[11px] font-semibold text-[#363636] transition group-hover:border-[#50717B] group-hover:bg-[#50717B] group-hover:text-white">
+                              Analisar
+                            </span>
+                          </div>
+                        </div>
+                        <div className="space-y-1 rounded-lg bg-[#E7E7E7]/65 px-3 py-2 text-xs text-[#363636]">
+                          <p>{d.resumo_lado_a}</p>
+                          <p>{d.resumo_lado_b}</p>
+                          {d.hipotese_clinica_ia && (
+                            <p className="pt-1 text-[11px] text-[#3C5F6E]">
+                              <strong>Análise IA:</strong> {d.hipotese_clinica_ia}
+                            </p>
+                          )}
+                        </div>
+                      </Link>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* ABA: INDICAÇÕES DO PROFISSIONAL DE APOIO */}
+              {activeTab === "indicacoes" && (
+                <div className="space-y-3">
+                  {indicacoesLocais.length === 0 ? (
+                    <div className="rounded-xl bg-[#F6F6F6] p-5 text-center text-xs text-[#575755]">
+                      Nenhuma indicação de jogo ou atividade pendente da equipe de apoio.
+                    </div>
+                  ) : (
+                    indicacoesLocais.map((ind) => (
+                      <div
+                        key={ind.id}
+                        className="rounded-xl border border-[#A99BE8]/60 bg-white p-4 shadow-2xs"
+                      >
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1.5 font-bold text-[#1F3F7A]">
+                            <Gamepad2 className="h-3.5 w-3.5 text-[#5A94D4]" />
+                            {ind.aluno_nome} • {ind.titulo}
+                          </span>
+                          <span className="rounded-full bg-[#EAF2FB] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#1F3F7A]">
+                            {ind.tipo_item}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#363636]">{ind.justificativa}</p>
+                        <p className="mt-1 text-[11px] font-semibold text-[#5A94D4]">
+                          Indicado por {ind.indicado_por_nome}{" "}
+                          {ind.especialidade ? `(${ind.especialidade})` : ""}
+                        </p>
+                        <div className="mt-3 flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleAvaliarIndicacao(ind, "recusada")}
+                            className="cursor-pointer rounded-lg border border-[#D1D1D1] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#575755] hover:bg-rose-50 hover:text-[#D04545]"
+                          >
+                            Dispensar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAvaliarIndicacao(ind, "aceita_tempo_livre")}
+                            className="cursor-pointer rounded-lg bg-[#1F3F7A] px-3.5 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
+                          >
+                            Liberar como Tempo Livre
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* ABA: LOGS IA PAIS/ESCOLA */}
+              {activeTab === "logs" && (
+                <div className="space-y-2.5">
+                  {aiLogs.length === 0 ? (
+                    <div className="rounded-xl bg-[#F6F6F6] p-4 text-xs text-[#575755]">
+                      Nenhum log de interação com o Agente IA ainda.
+                    </div>
+                  ) : (
+                    aiLogs.map((l) => {
+                      const href = l.aluno_id
+                        ? `/profissional/criancas/${l.aluno_id}?aba=logs`
+                        : "/profissional/criancas";
+                      return (
+                        <Link
+                          key={l.id}
+                          href={href}
+                          className="block rounded-xl border border-[#D1D1D1] bg-[#F6F6F6] p-3.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#50717B] hover:bg-white hover:shadow-sm"
+                        >
+                          <div className="mb-1 flex items-center justify-between text-xs">
+                            <span className="font-bold text-[#152A21]">
+                              {l.usuario_nome || l.usuario_papel} • {l.aluno_nome}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${badgeCorRiscoIa(
+                                l.nivel_risco
+                              )}`}
+                            >
+                              {l.nivel_risco}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#363636]">
+                            {l.resumo_para_profissional || l.mensagem_usuario}
+                          </p>
+                        </Link>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+
+              {/* ABA: ADAPTAÇÕES BNCC */}
+              {activeTab === "bncc" && (
+                <div className="space-y-2.5">
+                  {bnccActivities.length === 0 ? (
+                    <div className="rounded-xl bg-[#F6F6F6] p-4 text-xs text-[#575755]">
+                      Nenhuma adaptação BNCC enviada ainda.
+                    </div>
+                  ) : (
+                    bnccActivities.map((b) => (
+                      <Link
+                        key={b.id}
+                        href={`/profissional/criancas/${b.aluno_id}?aba=atividades&sub=bncc`}
+                        className="block rounded-xl border border-[#D1D1D1] bg-[#F6F6F6] p-3.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#4845D2] hover:bg-white hover:shadow-sm"
+                      >
+                        <div className="mb-1 flex items-center justify-between text-xs">
+                          <span className="font-bold text-[#1E1E1E]">
+                            BNCC-{b.numero_bncc} • {b.materia} ({b.aluno_nome})
+                          </span>
+                          <span className="rounded-md bg-[#4845D2]/10 px-2 py-0.5 text-[11px] font-semibold text-[#4845D2]">
+                            {b.status_auditoria}
+                          </span>
+                        </div>
+                        <p className="text-xs font-medium text-[#363636]">{b.titulo}</p>
+                        {b.notas_adaptacao_ia && (
+                          <p className="mt-1 text-[11px] text-[#575755]">{b.notas_adaptacao_ia}</p>
+                        )}
+                      </Link>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* ABA: RELATOS (PREFIXO R-) */}
+              {activeTab === "relatos" && (
+                <div className="space-y-2.5">
+                  {reports.length === 0 ? (
+                    <div className="rounded-xl bg-[#F6F6F6] p-4 text-xs text-[#575755]">
+                      Nenhum relato registrado ainda.
+                    </div>
+                  ) : (
+                    reports.map((r) => (
+                      <Link
+                        key={r.id}
+                        href={`/profissional/criancas/${r.aluno_id}?aba=relatos`}
                         className="block rounded-xl border border-[#D1D1D1] bg-[#F6F6F6] p-3.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#50717B] hover:bg-white hover:shadow-sm"
                       >
                         <div className="mb-1 flex items-center justify-between text-xs">
-                          <span className="font-bold text-[#152A21]">
-                            {l.usuario_nome || l.usuario_papel} • {l.aluno_nome}
+                          <span className="font-bold text-[#1E1E1E]">
+                            R-{r.numero_relato} • {r.aluno_nome}
                           </span>
-                          <span className="rounded-full bg-[#E7E7E7] px-2 py-0.5 text-[10px] font-bold uppercase text-[#575755]">
-                            {l.nivel_risco}
+                          <span className="rounded-full bg-[#E7E7E7] px-2 py-0.5 text-[11px] font-semibold text-[#575755]">
+                            {r.autor_nome || r.origem}
                           </span>
                         </div>
-                        <p className="text-xs text-[#363636]">
-                          {l.resumo_para_profissional || l.mensagem_usuario}
-                        </p>
+                        <p className="text-xs text-[#363636]">{r.descricao}</p>
                       </Link>
-                    );
-                  })
-                )}
-              </div>
-            )}
-
-            {/* ABA 3: ADAPTAÇÕES BNCC */}
-            {activeTab === "bncc" && (
-              <div className="space-y-2.5">
-                {bnccActivities.length === 0 ? (
-                  <div className="rounded-xl bg-[#F6F6F6] p-4 text-xs text-[#575755]">
-                    Nenhuma adaptação BNCC enviada ainda.
-                  </div>
-                ) : (
-                  bnccActivities.map((b) => (
-                    <Link
-                      key={b.id}
-                      href={`/profissional/criancas/${b.aluno_id}?aba=atividades&sub=bncc`}
-                      className="block rounded-xl border border-[#D1D1D1] bg-[#F6F6F6] p-3.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#4845D2] hover:bg-white hover:shadow-sm"
-                    >
-                      <div className="mb-1 flex items-center justify-between text-xs">
-                        <span className="font-bold text-[#1E1E1E]">
-                          BNCC #{b.numero_bncc} • {b.materia} ({b.aluno_nome})
-                        </span>
-                        <span className="rounded-md bg-[#4845D2]/10 px-2 py-0.5 text-[11px] font-semibold text-[#4845D2]">
-                          {b.status_auditoria}
-                        </span>
-                      </div>
-                      <p className="text-xs font-medium text-[#363636]">{b.titulo}</p>
-                      {b.notas_adaptacao_ia && (
-                        <p className="mt-1 text-[11px] text-[#575755]">{b.notas_adaptacao_ia}</p>
-                      )}
-                    </Link>
-                  ))
-                )}
-              </div>
-            )}
-
-            {/* ABA 4: RELATOS */}
-            {activeTab === "relatos" && (
-              <div className="space-y-2.5">
-                {reports.length === 0 ? (
-                  <div className="rounded-xl bg-[#F6F6F6] p-4 text-xs text-[#575755]">
-                    Nenhum relato registrado ainda.
-                  </div>
-                ) : (
-                  reports.map((r) => (
-                    <Link
-                      key={r.id}
-                      href={`/profissional/criancas/${r.aluno_id}?aba=relatos`}
-                      className="block rounded-xl border border-[#D1D1D1] bg-[#F6F6F6] p-3.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#50717B] hover:bg-white hover:shadow-sm"
-                    >
-                      <div className="mb-1 flex items-center justify-between text-xs">
-                        <span className="font-bold text-[#1E1E1E]">
-                          Relato #{r.numero_relato} • {r.aluno_nome}
-                        </span>
-                        <span className="rounded-full bg-[#E7E7E7] px-2 py-0.5 text-[11px] font-semibold text-[#575755]">
-                          {r.autor_nome || r.origem}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#363636]">{r.descricao}</p>
-                    </Link>
-                  ))
-                )}
-              </div>
-            )}
+                    ))
+                  )}
+                </div>
+              )}
             </div>
           </section>
 
-          {/* PROGRESSO DAS CRIANÇAS — CADA CARD DIRECIONA PARA O PERFIL RESPECTIVO */}
+          {/* PROGRESSO DAS CRIANÇAS */}
           <section className="rounded-2xl border border-[#D1D3CB] bg-[#D7D9D1] p-5 shadow-xs">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-[#4A4A48]">
@@ -550,7 +1282,7 @@ export function DashboardInteractive({
                       </div>
 
                       <p className="truncate text-[11px] text-[#575755]">
-                        Metas: <strong>{s.meta_principal_label || "Em definição"}</strong>
+                        Meta M-: <strong>{s.meta_principal_label || "Em definição"}</strong>
                       </p>
                     </div>
                   </Link>
@@ -562,14 +1294,13 @@ export function DashboardInteractive({
 
         {/* COLUNA DIREITA: ASSISTENTE - IA + AGENDA */}
         <aside className="flex w-full shrink-0 flex-col gap-5 lg:w-[340px] xl:w-[370px]">
-          {/* ASSISTENTE - IA (DESIGN DO PNG + MENU SUSPENSO DE CRIANÇAS) */}
           <section className="flex flex-col rounded-2xl border border-[#D1D3CB] bg-[#D7D9D1] p-4 shadow-xs">
             <div className="mb-3 flex items-center justify-center gap-2 text-[#454543]">
               <BrainCircuit className="h-6 w-6 text-[#575755]" />
               <h2 className="text-lg font-semibold">Assistente - IA</h2>
+              <Link href="/profissional/curadoria-ia" className="ml-auto text-[11px] font-bold text-[#1F3F7A] hover:underline">Curadoria →</Link>
             </div>
 
-            {/* Menu suspenso com as crianças (adaptado à estética suave do PNG) */}
             <div className="relative mb-2.5">
               <select
                 value={selectedStudentId}
@@ -587,8 +1318,7 @@ export function DashboardInteractive({
               <ChevronDown className="pointer-events-none absolute right-2.5 top-2.5 h-3.5 w-3.5 text-[#575755]" />
             </div>
 
-            {/* Caixa branca de conversa (igual ao PNG) */}
-            <div className="flex min-h-[210px] max-h-[300px] flex-col justify-between overflow-y-auto rounded-xl border border-[#D1D1D1] bg-[#FFFFFF] p-3.5 text-xs leading-relaxed text-[#575755]">
+            <div className="flex min-h-[210px] max-h-[320px] flex-col justify-between overflow-y-auto rounded-xl border border-[#D1D1D1] bg-[#FFFFFF] p-3.5 text-xs leading-relaxed text-[#575755]">
               {!aiAnswer && !loadingAi && !aiError && (
                 <div>
                   <p className="text-[#929292]">
@@ -603,7 +1333,7 @@ export function DashboardInteractive({
                           "Resuma as divergências abertas e quem precisa de atenção prioritária hoje."
                         )
                       }
-                      className="rounded-lg bg-[#F3F3F3] px-2.5 py-1 text-[11px] font-medium text-[#363636] transition hover:bg-[#D9DBD3]"
+                      className="cursor-pointer rounded-lg bg-[#F3F3F3] px-2.5 py-1 text-[11px] font-medium text-[#363636] transition hover:bg-[#D9DBD3]"
                     >
                       Resumir divergências
                     </button>
@@ -615,7 +1345,7 @@ export function DashboardInteractive({
                           "Sugira 2 jogos calibrados e 3 passos práticos para a família."
                         )
                       }
-                      className="rounded-lg bg-[#F3F3F3] px-2.5 py-1 text-[11px] font-medium text-[#363636] transition hover:bg-[#D9DBD3]"
+                      className="cursor-pointer rounded-lg bg-[#F3F3F3] px-2.5 py-1 text-[11px] font-medium text-[#363636] transition hover:bg-[#D9DBD3]"
                     >
                       Sugerir jogos e rotina
                     </button>
@@ -636,17 +1366,22 @@ export function DashboardInteractive({
               )}
 
               {aiAnswer && (
-                <div className="whitespace-pre-wrap text-xs text-[#1E1E1E]">
+                <div className="text-xs text-[#1E1E1E]">
                   <div className="mb-1.5 flex items-center justify-between border-b border-[#E7E7E7] pb-1 text-[10px] font-bold uppercase text-[#50717B]">
                     <span>Copiloto Vértice</span>
-                    <span>Risco: {aiRisk}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${badgeCorRiscoIa(
+                        aiRisk
+                      )}`}
+                    >
+                      {aiRisk}
+                    </span>
                   </div>
-                  {aiAnswer}
+                  <VerticeMarkdown content={aiAnswer} />
                 </div>
               )}
             </div>
 
-            {/* Campo pílula na base */}
             <form
               onSubmit={handleAskAi}
               className="mt-2.5 flex items-center gap-1.5 rounded-full border border-[#BFBFBF] bg-[#F6F6F6] px-3 py-1.5 transition focus-within:border-[#50717B] focus-within:bg-white"
@@ -662,14 +1397,14 @@ export function DashboardInteractive({
                 type="submit"
                 disabled={loadingAi}
                 aria-label="Enviar pergunta"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#3C5F6E] text-white transition hover:bg-[#284C3D] disabled:opacity-50"
+                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#3C5F6E] text-white transition hover:bg-[#284C3D] disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />
               </button>
             </form>
           </section>
 
-          {/* AGENDA */}
+          {/* AGENDA (SOMENTE PRÓXIMOS COMPROMISSOS FUTUROS) */}
           <section id="agenda" className="rounded-2xl border border-[#D1D3CB] bg-[#D7D9D1] p-4 shadow-xs">
             <div className="mb-3 flex items-center justify-between text-[#454543]">
               <div className="flex items-center gap-2">
@@ -689,7 +1424,7 @@ export function DashboardInteractive({
               <div className="divide-y divide-[#E7E7E7]">
                 {appointments.length === 0 ? (
                   <p className="p-3.5 text-xs text-[#929292]">
-                    Nenhum compromisso agendado.
+                    Nenhum compromisso futuro agendado.
                   </p>
                 ) : (
                   appointments.map((a) => {

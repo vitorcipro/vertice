@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { PerfilCriancaClient } from "@/components/profissional/perfil-crianca-client";
@@ -14,6 +14,20 @@ export default async function PerfilCriancaPage({
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // LGPD Guard: se o usuário for Profissional de Apoio nesta criança (ex.: Dra. Helena no Miguel),
+  // abre a tela dedicada de Profissional de Apoio (barreiras, hiperfocos, pareceres, PDFs e consulta PEI)
+  const { data: papelNoAluno } = await supabase.rpc("vertice_papel_no_aluno", {
+    p_aluno_id: id,
+  });
+
+  if (papelNoAluno === "profissional_apoio") {
+    redirect(`/profissional/criancas/${id}/apoio`);
+  }
 
   const { data: aluno } = await supabase
     .from("alunos")
@@ -54,7 +68,7 @@ export default async function PerfilCriancaPage({
       .order("codigo_numero", { ascending: false }),
     supabase
       .from("registros_evolucao")
-      .select("id, numero_relato, autor_nome, origem, descricao, sentimento, ocorrido_em")
+      .select("id, numero_relato, autor_nome, origem, descricao, sentimento, ocorrido_em, anexo_foto_url, anexo_audio_url")
       .eq("aluno_id", id)
       .order("ocorrido_em", { ascending: false })
       .limit(40),
@@ -89,7 +103,7 @@ export default async function PerfilCriancaPage({
       .limit(30),
     supabase
       .from("relatorios_especialistas")
-      .select("id, especialista_nome, especialidade, titulo, resumo_clinico, orientacoes_sessao, data_relatorio")
+      .select("id, especialista_nome, especialidade, titulo, resumo_clinico, orientacoes_sessao, data_relatorio, url_anexo")
       .eq("aluno_id", id)
       .order("data_relatorio", { ascending: false }),
     supabase

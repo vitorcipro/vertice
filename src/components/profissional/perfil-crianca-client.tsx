@@ -21,6 +21,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
+import { AnexoMidiaRelato } from "@/components/mobile/anexo-midia-relato";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface PerfilProps {
@@ -104,6 +105,8 @@ export function PerfilCriancaClient({
   // Modais funcionais
   const [modalEditar, setModalEditar] = useState(false);
   const [modalRelato, setModalRelato] = useState(false);
+  const [relatoFotoUrl, setRelatoFotoUrl] = useState<string | null>(null);
+  const [relatoAudioUrl, setRelatoAudioUrl] = useState<string | null>(null);
   const [modalMeta, setModalMeta] = useState(false);
   const [modalJogo, setModalJogo] = useState(false);
   const [modalVincularProf, setModalVincularProf] = useState(false);
@@ -373,6 +376,8 @@ export function PerfilCriancaClient({
       descricao: relatoForm.descricao.trim(),
       sentimento: relatoForm.sentimento,
       nivel_risco: relatoForm.sentimento === "crise" ? "amarelo" : "verde",
+      anexo_foto_url: relatoFotoUrl,
+      anexo_audio_url: relatoAudioUrl,
     });
 
     if (!error) {
@@ -398,6 +403,8 @@ export function PerfilCriancaClient({
       alert("Erro ao gravar relato: " + error.message);
     } else {
       setRelatoForm({ ...relatoForm, descricao: "" });
+      setRelatoFotoUrl(null);
+      setRelatoAudioUrl(null);
       setModalRelato(false);
       setAbaAtiva("relatos");
       showToast("Relato salvo e adicionado à linha do tempo!");
@@ -833,7 +840,7 @@ export function PerfilCriancaClient({
                 { key: "relatos", label: `Relatos (${relatos.length})` },
                 { key: "atividades", label: `Atividades e Metas (${metas.length + bncc.length})` },
                 { key: "jogos", label: `Jogos (${jogosAtribuidos.length})` },
-                { key: "registros", label: `Registros (${timeline.length})` },
+                { key: "registros", label: `Linha do Tempo (${timeline.length})` },
               ].map((tab) => (
                 <button
                   key={tab.key}
@@ -925,7 +932,7 @@ export function PerfilCriancaClient({
                           </span>
                         </div>
                         <span className="font-mono text-[11px] text-slate-500">
-                          Relato nº #{r.numero_relato} •{" "}
+                          R-{r.numero_relato} •{" "}
                           {new Date(r.ocorrido_em).toLocaleString("pt-BR", {
                             day: "2-digit",
                             month: "2-digit",
@@ -936,6 +943,28 @@ export function PerfilCriancaClient({
                         </span>
                       </div>
                       <p className="text-sm text-slate-700">{r.descricao}</p>
+                      {(r.anexo_foto_url || r.anexo_audio_url) && (
+                        <div className="mt-2.5 flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5">
+                          {r.anexo_foto_url && (
+                            <a
+                              href={r.anexo_foto_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block w-fit"
+                              title="Clique para abrir a foto em tamanho original"
+                            >
+                              <img
+                                src={r.anexo_foto_url}
+                                alt="Foto anexada ao relato"
+                                className="max-h-52 rounded-lg border border-slate-200 object-cover transition hover:opacity-95"
+                              />
+                            </a>
+                          )}
+                          {r.anexo_audio_url && (
+                            <audio controls src={r.anexo_audio_url} className="h-9 w-full max-w-md" />
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
@@ -995,7 +1024,7 @@ export function PerfilCriancaClient({
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
                               <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold uppercase text-[#2A6F97]">
-                                {m.tipo_meta} • Meta #{m.codigo_numero}
+                                {m.tipo_meta} • M-{m.codigo_numero}
                               </span>
                               <h4 className="mt-1 font-bold text-slate-900">{m.habilidade}</h4>
                               <p className="text-xs text-slate-500">
@@ -1624,6 +1653,13 @@ export function PerfilCriancaClient({
                   placeholder="Descreva o que foi observado, o contexto e o que ajudou..."
                   className="w-full rounded-xl border border-slate-200 p-3 text-sm"
                 />
+              <AnexoMidiaRelato
+                alunoId={aluno.id}
+                fotoUrl={relatoFotoUrl}
+                audioUrl={relatoAudioUrl}
+                onChangeFoto={setRelatoFotoUrl}
+                onChangeAudio={setRelatoAudioUrl}
+              />
               </div>
               <div className="flex justify-end gap-2">
                 <button

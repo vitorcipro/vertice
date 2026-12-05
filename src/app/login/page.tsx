@@ -11,7 +11,7 @@ export default function PaginaLogin() {
   return (
     <Screen
       title="Entrar"
-      description="Acesse o plano que conecta família, escola e especialistas."
+      description=""
     >
       <div className="mb-4 flex justify-center">
       <VerticeLogo variant="plain" size="lg" withSlogan className="mb-4" />

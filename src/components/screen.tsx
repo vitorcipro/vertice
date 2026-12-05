@@ -19,9 +19,7 @@ export function Screen({
           Voltar
         </Link>
         <header className="mb-8">
-          <p className="text-xs font-semibold tracking-[0.22em] text-primary">
-            VÉRTICE
-          </p>
+          
           <h1 className="mt-3 text-2xl font-semibold tracking-tight">{title}</h1>
           {description ? (
             <p className="mt-2 text-base leading-relaxed text-muted-foreground">

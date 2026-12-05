@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, Plus, UserRound, FileText, X } from "lucide-react";
+import { Search, Plus, UserRound, FileText, X, Ticket } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 
 export interface AlunoResumo {
@@ -17,7 +17,51 @@ export interface AlunoResumo {
   condicao_hipotese: string;
   progresso_metas_atual: number;
   meta_principal_label: string | null;
+  precisa_atencao?: boolean;
+  nivel_risco?: string | null;
+  profissional_responsavel_id?: string | null;
 }
+
+interface ProfessorOpcao {
+  id: string;
+  nome_completo: string;
+  especialidade?: string | null;
+}
+
+type FiltroCarteira = "todos" | "progredindo" | "divergencias" | "engajamento" | "atencao";
+
+const CONDICOES_LISTA = [
+  "Em investigação",
+  "TEA (Espectro Autista)",
+  "TDAH",
+  "Dislexia / Transtorno de Aprendizagem",
+  "TOD (Transtorno Opositivo-Desafiador)",
+  "Atraso de Fala / Linguagem",
+  "Altas Habilidades / Superdotação",
+  "Transtorno do Processamento Sensorial",
+  "Outro / Perfil Funcional",
+];
+
+const COMUNICACAO_LISTA = [
+  "Verbal / Fluente",
+  "Verbal com apoio visual",
+  "Frases curtas",
+  "Gestos / CAA (Pictogramas)",
+  "Não verbal em transição para CAA",
+];
+
+const INTERESSES_CHIPS = [
+  "Dinossauros",
+  "Espaço",
+  "Futebol",
+  "Música",
+  "Lego / Blocos",
+  "Desenho",
+  "Animais",
+  "Games",
+  "Robótica",
+  "Leitura",
+];
 
 function calcularIdade(dataNasc: string): number {
   const hoje = new Date();
@@ -31,12 +75,25 @@ function calcularIdade(dataNasc: string): number {
 export function ListaCriancasClient({
   alunos,
   criadorId,
+  filtroInicial = "todos",
+  alunosComDivergenciaIds = [],
+  engajamentoPorAluno = {},
+  professoresDisponiveis = [],
 }: {
   alunos: AlunoResumo[];
   criadorId: string;
+  filtroInicial?: string;
+  alunosComDivergenciaIds?: string[];
+  engajamentoPorAluno?: Record<string, number>;
+  professoresDisponiveis?: ProfessorOpcao[];
 }) {
   const router = useRouter();
   const [busca, setBusca] = useState("");
+  const [filtro, setFiltro] = useState<FiltroCarteira>(
+    (["todos", "progredindo", "divergencias", "engajamento", "atencao"].includes(filtroInicial)
+      ? filtroInicial
+      : "todos") as FiltroCarteira
+  );
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -44,21 +101,71 @@ export function ListaCriancasClient({
   const [form, setForm] = useState({
     nome: "",
     data_nascimento: "2019-05-10",
-    responsavel_1: "",
-    responsavel_2: "",
+    // Emergência estruturada
     telefone_emergencia: "",
+    contato_emergencia_nome: "",
+    contato_emergencia_parentesco: "Mãe",
+    // Responsável 1
+    responsavel_1: "",
+    responsavel_1_parentesco: "Mãe",
+    responsavel_1_email: "",
+    responsavel_1_telefone: "",
+    // Responsável 2
+    responsavel_2: "",
+    responsavel_2_parentesco: "Pai",
+    responsavel_2_email: "",
+    responsavel_2_telefone: "",
+    // Escola e Professor
     escola: "",
     ano_escolar: "",
+    professor_selecao: "",
+    // Perfil funcional
     possui_laudo: false,
     condicao_hipotese: "Em investigação",
-    comunicacao_canal: "Verbal/Fluente",
-    forcas: "",
+    comunicacao_canal: "Verbal / Fluente",
+    usa_caa: false,
+    interesses_chips: [] as string[],
+    forcas_extra: "",
   });
 
-  const filtrados = alunos.filter((a) =>
-    a.nome.toLowerCase().includes(busca.toLowerCase()) ||
-    (a.condicao_hipotese || "").toLowerCase().includes(busca.toLowerCase())
-  );
+  const divSet = useMemo(() => new Set(alunosComDivergenciaIds), [alunosComDivergenciaIds]);
+
+  const filtrados = useMemo(() => {
+    return alunos
+      .filter((a) => {
+        const matchTexto =
+          a.nome.toLowerCase().includes(busca.toLowerCase()) ||
+          (a.condicao_hipotese || "").toLowerCase().includes(busca.toLowerCase());
+        if (!matchTexto) return false;
+
+        if (filtro === "progredindo") return Number(a.progresso_metas_atual || 0) >= 40;
+        if (filtro === "divergencias") return divSet.has(a.id);
+        if (filtro === "atencao") {
+          return (
+            Boolean(a.precisa_atencao) ||
+            Number(a.progresso_metas_atual || 0) < 40 ||
+            a.nivel_risco === "laranja" ||
+            a.nivel_risco === "vermelho"
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (filtro === "engajamento") {
+          return (engajamentoPorAluno[b.id] || 0) - (engajamentoPorAluno[a.id] || 0);
+        }
+        return a.nome.localeCompare(b.nome);
+      });
+  }, [alunos, busca, filtro, divSet, engajamentoPorAluno]);
+
+  function toggleInteresse(item: string) {
+    setForm((prev) => ({
+      ...prev,
+      interesses_chips: prev.interesses_chips.includes(item)
+        ? prev.interesses_chips.filter((x) => x !== item)
+        : [...prev.interesses_chips, item],
+    }));
+  }
 
   async function handleCriarAluno(e: React.FormEvent) {
     e.preventDefault();
@@ -69,10 +176,22 @@ export function ListaCriancasClient({
     try {
       const supabase = createVerticeBrowserClient();
       const idade = calcularIdade(form.data_nascimento);
-      const forcasArr = form.forcas
+      const extras = form.forcas_extra
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
+      const forcasArr = Array.from(new Set([...form.interesses_chips, ...extras]));
+
+      const usaCaaEfetivo = form.usa_caa || form.comunicacao_canal.includes("CAA");
+      const modoInterface = usaCaaEfetivo
+        ? "caa_pictogramas"
+        : idade >= 12
+        ? "explorador"
+        : "visual_guiado";
+
+      const querConvidarProfessor = form.professor_selecao === "__convidar__";
+      const professorId =
+        form.professor_selecao && !querConvidarProfessor ? form.professor_selecao : null;
 
       const { data, error } = await supabase
         .from("alunos")
@@ -81,20 +200,32 @@ export function ListaCriancasClient({
           nome_preferido: form.nome.trim().split(" ")[0],
           data_nascimento: form.data_nascimento,
           responsavel_1: form.responsavel_1.trim() || null,
+          responsavel_1_parentesco: form.responsavel_1_parentesco || null,
+          responsavel_1_email: form.responsavel_1_email.trim() || null,
+          responsavel_1_telefone: form.responsavel_1_telefone.trim() || null,
           responsavel_2: form.responsavel_2.trim() || null,
+          responsavel_2_parentesco: form.responsavel_2 ? form.responsavel_2_parentesco : null,
+          responsavel_2_email: form.responsavel_2_email.trim() || null,
+          responsavel_2_telefone: form.responsavel_2_telefone.trim() || null,
           telefone_emergencia: form.telefone_emergencia.trim() || null,
+          contato_emergencia_nome: form.contato_emergencia_nome.trim() || null,
+          contato_emergencia_parentesco: form.contato_emergencia_parentesco || null,
           escola: form.escola.trim() || null,
           ano_escolar: form.ano_escolar.trim() || null,
+          professor_referencia_id: professorId,
           possui_laudo: form.possui_laudo,
           via_entrada: form.possui_laudo ? "via_b_com_laudo" : "via_a_sem_laudo",
           perfil_funcional: form.possui_laudo
             ? `Via B — ${form.condicao_hipotese || "Com laudo"}`
             : "Via A — Perfil Funcional (Sem laudo)",
-          condicao_hipotese: form.condicao_hipotese.trim() || "Em investigação",
+          condicao_hipotese: form.condicao_hipotese,
           comunicacao_canal: form.comunicacao_canal,
+          usa_caa: usaCaaEfetivo,
+          modo_interface_aluno: modoInterface,
           forcas_hiperfocos: forcasArr,
           modo_ia_aluno: idade >= 12 ? "adolescente_12_17" : "crianca_6_11",
           criado_por: criadorId,
+          profissional_responsavel_id: criadorId,
         })
         .select("id")
         .single();
@@ -102,10 +233,26 @@ export function ListaCriancasClient({
       if (error) {
         setErro(error.message);
       } else {
+        // Se escolheu um professor já existente na plataforma, já cria vínculo de acesso!
+        if (data?.id && professorId) {
+          try {
+            await supabase.from("vinculos_acesso").insert({
+              usuario_id: professorId,
+              aluno_id: data.id,
+              papel_vinculo: "professor",
+              ativo: true,
+            });
+          } catch {}
+        }
+
         setModalAberto(false);
         router.refresh();
         if (data?.id) {
-          router.push(`/profissional/criancas/${data.id}`);
+          if (querConvidarProfessor) {
+            router.push(`/profissional/convites?aluno=${data.id}&papel=professor`);
+          } else {
+            router.push(`/profissional/criancas/${data.id}`);
+          }
         }
       }
     } catch {
@@ -117,13 +264,13 @@ export function ListaCriancasClient({
 
   return (
     <div className="min-h-screen bg-[var(--vertice-fundo,#F5F7FA)] p-6 text-[var(--vertice-texto,#1E293B)]">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-[var(--vertice-primaria,#1B4965)]">
             Crianças e Adolescentes ({filtrados.length})
           </h1>
           <p className="text-sm text-slate-500">
-            Clique no nome para abrir o Perfil Completo, Relatos, Jogos, Metas ou o PEI Bimestral.
+            Clique no nome para abrir o Perfil Completo, Linha do Tempo, Jogos, Metas M- ou o PEI Bimestral.
           </p>
         </div>
 
@@ -141,12 +288,50 @@ export function ListaCriancasClient({
           <button
             type="button"
             onClick={() => setModalAberto(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-[var(--vertice-primaria,#1B4965)] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
+            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--vertice-primaria,#1B4965)] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
           >
             <Plus className="h-4 w-4" />
             Adicionar Criança
           </button>
         </div>
+      </div>
+
+      {/* Chips de Filtro vindos dos Cards da Dash */}
+      <div className="mb-5 flex flex-wrap gap-2">
+        {[
+          { id: "todos", label: `Todas (${alunos.length})` },
+          {
+            id: "progredindo",
+            label: `Progrediram ≥ 40% (${alunos.filter((a) => Number(a.progresso_metas_atual || 0) >= 40).length})`,
+          },
+          { id: "divergencias", label: `Com Divergências (${divSet.size})` },
+          { id: "engajamento", label: "Ordenar por Engajamento" },
+          {
+            id: "atencao",
+            label: `Precisam de Atenção (${
+              alunos.filter(
+                (a) =>
+                  Boolean(a.precisa_atencao) ||
+                  Number(a.progresso_metas_atual || 0) < 40 ||
+                  a.nivel_risco === "laranja" ||
+                  a.nivel_risco === "vermelho"
+              ).length
+            })`,
+          },
+        ].map((chip) => (
+          <button
+            key={chip.id}
+            type="button"
+            onClick={() => setFiltro(chip.id as FiltroCarteira)}
+            className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+              filtro === chip.id
+                ? "bg-[#1F3F7A] text-white shadow-2xs"
+                : "border border-slate-200 bg-white text-slate-600 hover:bg-[#EAF2FB]"
+            }`}
+          >
+            {chip.label}
+          </button>
+        ))}
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -158,224 +343,371 @@ export function ListaCriancasClient({
               <th className="px-4 py-3">Responsável Direto</th>
               <th className="px-4 py-3">Entrada / Laudo</th>
               <th className="px-4 py-3">Perfil</th>
-              <th className="px-4 py-3">Metas</th>
+              <th className="px-4 py-3">Metas M- / Engaj.</th>
               <th className="px-4 py-3 text-right">Ações</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filtrados.map((a) => (
-              <tr key={a.id} className="transition hover:bg-slate-50/80">
-                <td className="px-4 py-3">
-                  <Link
-                    href={`/profissional/criancas/${a.id}`}
-                    className="font-semibold text-[var(--vertice-primaria,#1B4965)] hover:underline"
-                  >
-                    {a.nome}
-                  </Link>
-                </td>
-                <td className="px-4 py-3 text-slate-600">
-                  <div>{calcularIdade(a.data_nascimento)} anos</div>
-                  <div className="text-[11px] text-slate-400">
-                    {new Date(a.data_nascimento + "T12:00:00").toLocaleDateString("pt-BR")}
-                  </div>
-                </td>
-                <td className="px-4 py-3 text-slate-600">
-                  {a.responsavel_2 || a.responsavel_1 || "—"}
-                </td>
-                <td className="px-4 py-3">
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      a.possui_laudo
-                        ? "bg-indigo-50 text-indigo-700"
-                        : "bg-emerald-50 text-emerald-700"
-                    }`}
-                  >
-                    {a.possui_laudo ? "Via B • Com Laudo" : "Via A • Funcional"}
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-slate-700">{a.condicao_hipotese}</td>
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-2">
-                    <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-200">
-                      <div
-                        className="h-full rounded-full bg-[var(--vertice-primaria,#1B4965)]"
-                        style={{
-                          width: `${Math.min(100, Number(a.progresso_metas_atual || 0))}%`,
-                        }}
-                      />
-                    </div>
-                    <span className="text-xs font-bold text-slate-700">
-                      {Math.round(Number(a.progresso_metas_atual || 0))}%
-                    </span>
-                  </div>
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <div className="inline-flex items-center gap-2">
-                    <Link
-                      href={`/profissional/criancas/${a.id}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                    >
-                      <UserRound className="h-3.5 w-3.5" />
-                      Perfil
-                    </Link>
-                    <Link
-                      href={`/profissional/criancas/${a.id}/pei`}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[var(--vertice-primaria,#1B4965)] px-2.5 py-1.5 text-xs font-medium text-white hover:opacity-90"
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      PEI
-                    </Link>
-                  </div>
+            {filtrados.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-500">
+                  Nenhuma criança encontrada neste filtro.
                 </td>
               </tr>
-            ))}
+            ) : (
+              filtrados.map((a) => (
+                <tr key={a.id} className="transition hover:bg-slate-50/80">
+                  <td className="px-4 py-3">
+                    <Link
+                      href={`/profissional/criancas/${a.id}`}
+                      className="font-semibold text-[var(--vertice-primaria,#1B4965)] hover:underline"
+                    >
+                      {a.nome}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 text-slate-600">
+                    <div>{calcularIdade(a.data_nascimento)} anos</div>
+                    <div className="text-[11px] text-slate-400">
+                      {new Date(a.data_nascimento + "T12:00:00").toLocaleDateString("pt-BR")}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-slate-600">
+                    {a.responsavel_2 || a.responsavel_1 || "—"}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        a.possui_laudo
+                          ? "bg-indigo-50 text-indigo-700"
+                          : "bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      {a.possui_laudo ? "Via B • Com Laudo" : "Via A • Funcional"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-slate-700">{a.condicao_hipotese}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-2">
+                      <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-200">
+                        <div
+                          className="h-full rounded-full bg-[var(--vertice-primaria,#1B4965)]"
+                          style={{
+                            width: `${Math.min(100, Number(a.progresso_metas_atual || 0))}%`,
+                          }}
+                        />
+                      </div>
+                      <span className="text-xs font-bold text-slate-700">
+                        {Math.round(Number(a.progresso_metas_atual || 0))}%
+                      </span>
+                    </div>
+                    {typeof engajamentoPorAluno[a.id] === "number" && (
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        Engajamento semana: {engajamentoPorAluno[a.id]}%
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <div className="inline-flex items-center gap-2">
+                      <Link
+                        href={`/profissional/criancas/${a.id}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <UserRound className="h-3.5 w-3.5" />
+                        Perfil
+                      </Link>
+                      <Link
+                        href={`/profissional/criancas/${a.id}/pei`}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[var(--vertice-primaria,#1B4965)] px-2.5 py-1.5 text-xs font-medium text-white hover:opacity-90"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        PEI
+                      </Link>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
 
-      {/* Modal Adicionar Criança */}
+      {/* ====================================================================
+          MODAL CADASTRO ESTRUTURADO DE NOVA CRIANÇA (ITEM 16)
+         ==================================================================== */}
       {modalAberto && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-lg font-bold text-[var(--vertice-primaria,#1B4965)]">
                   Cadastrar Nova Criança / Adolescente
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Entrada prioritária Via A (sem exigir laudo médico — NT 04/2014).
+                  Cadastro estruturado — entrada Via A (sem exigir laudo médico — NT 04/2014).
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setModalAberto(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCriarAluno} className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-600">
-                    Nome completo *
-                  </label>
-                  <input
-                    required
-                    value={form.nome}
-                    onChange={(e) => setForm({ ...form, nome: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                    placeholder="Ex.: Mariana Oliveira"
-                  />
+            <form onSubmit={handleCriarAluno} className="space-y-4 text-xs">
+              {/* 1. Identificação & Emergência */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                <p className="font-extrabold uppercase tracking-wide text-[#1B4965]">
+                  1. Identificação &amp; Contato de Emergência
+                </p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block font-semibold text-slate-600">Nome completo *</label>
+                    <input
+                      required
+                      value={form.nome}
+                      onChange={(e) => setForm({ ...form, nome: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                      placeholder="Ex.: Mariana Oliveira"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-600">Nascimento *</label>
+                    <input
+                      required
+                      type="date"
+                      value={form.data_nascimento}
+                      onChange={(e) => setForm({ ...form, data_nascimento: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-600">Tel. Emergência</label>
+                    <input
+                      value={form.telefone_emergencia}
+                      onChange={(e) => setForm({ ...form, telefone_emergencia: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                      placeholder="(11) 99999-9999"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-600">Quem atende (Nome)</label>
+                    <input
+                      value={form.contato_emergencia_nome}
+                      onChange={(e) => setForm({ ...form, contato_emergencia_nome: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                      placeholder="Ex.: Carla Oliveira"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-600">Parentesco</label>
+                    <select
+                      value={form.contato_emergencia_parentesco}
+                      onChange={(e) => setForm({ ...form, contato_emergencia_parentesco: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                    >
+                      {["Mãe", "Pai", "Avó / Avô", "Tio(a)", "Responsável Legal", "Outro"].map((p) => (
+                        <option key={p}>{p}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-600">
-                    Data de nascimento *
-                  </label>
-                  <input
-                    required
-                    type="date"
-                    value={form.data_nascimento}
-                    onChange={(e) => setForm({ ...form, data_nascimento: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-600">
-                    Telefone de emergência
-                  </label>
-                  <input
-                    value={form.telefone_emergencia}
-                    onChange={(e) => setForm({ ...form, telefone_emergencia: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                    placeholder="(11) 99999-9999"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-600">
-                    Responsável 1
-                  </label>
+              </div>
+
+              {/* 2. Responsáveis 1 e 2 */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                <p className="font-extrabold uppercase tracking-wide text-[#1B4965]">
+                  2. Responsáveis Familiares
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
                   <input
                     value={form.responsavel_1}
                     onChange={(e) => setForm({ ...form, responsavel_1: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    placeholder="Responsável 1 (Nome)"
+                    className="sm:col-span-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
+                  />
+                  <select
+                    value={form.responsavel_1_parentesco}
+                    onChange={(e) => setForm({ ...form, responsavel_1_parentesco: e.target.value })}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2"
+                  >
+                    {["Mãe", "Pai", "Avó / Avô", "Responsável Legal"].map((p) => (
+                      <option key={p}>{p}</option>
+                    ))}
+                  </select>
+                  <input
+                    value={form.responsavel_1_telefone}
+                    onChange={(e) => setForm({ ...form, responsavel_1_telefone: e.target.value })}
+                    placeholder="Telefone Resp. 1"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2"
+                  />
+                  <input
+                    type="email"
+                    value={form.responsavel_1_email}
+                    onChange={(e) => setForm({ ...form, responsavel_1_email: e.target.value })}
+                    placeholder="E-mail Resp. 1 (opcional)"
+                    className="sm:col-span-4 rounded-lg border border-slate-200 bg-white px-3 py-2"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-600">
-                    Responsável 2
-                  </label>
+
+                <div className="grid grid-cols-1 gap-2 border-t border-slate-200 pt-2.5 sm:grid-cols-4">
                   <input
                     value={form.responsavel_2}
                     onChange={(e) => setForm({ ...form, responsavel_2: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    placeholder="Responsável 2 (opcional)"
+                    className="sm:col-span-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
                   />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-600">
-                    Escola atual
-                  </label>
+                  <select
+                    value={form.responsavel_2_parentesco}
+                    onChange={(e) => setForm({ ...form, responsavel_2_parentesco: e.target.value })}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2"
+                  >
+                    {["Pai", "Mãe", "Avó / Avô", "Responsável Legal"].map((p) => (
+                      <option key={p}>{p}</option>
+                    ))}
+                  </select>
                   <input
-                    value={form.escola}
-                    onChange={(e) => setForm({ ...form, escola: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-600">
-                    Ano / Série
-                  </label>
-                  <input
-                    value={form.ano_escolar}
-                    onChange={(e) => setForm({ ...form, ano_escolar: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                    placeholder="Ex.: 2º ano"
+                    value={form.responsavel_2_telefone}
+                    onChange={(e) => setForm({ ...form, responsavel_2_telefone: e.target.value })}
+                    placeholder="Telefone Resp. 2"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2"
                   />
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+              {/* 3. Escola & Professor */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                <p className="font-extrabold uppercase tracking-wide text-[#1B4965]">
+                  3. Escola &amp; Professor(a) de Referência
+                </p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                   <input
-                    type="checkbox"
-                    checked={form.possui_laudo}
-                    onChange={(e) => setForm({ ...form, possui_laudo: e.target.checked })}
-                    className="h-4 w-4 rounded accent-[#1B4965]"
+                    value={form.escola}
+                    onChange={(e) => setForm({ ...form, escola: e.target.value })}
+                    placeholder="Escola atual"
+                    className="sm:col-span-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
                   />
-                  Possui laudo médico anexado? (Opcional — Via B)
-                </label>
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">
-                      Condição / Hipótese
-                    </label>
+                  <input
+                    value={form.ano_escolar}
+                    onChange={(e) => setForm({ ...form, ano_escolar: e.target.value })}
+                    placeholder="Ano / Série (ex.: 2º ano)"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-600">
+                    Professor(a) na plataforma
+                  </label>
+                  <select
+                    value={form.professor_selecao}
+                    onChange={(e) => setForm({ ...form, professor_selecao: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-semibold"
+                  >
+                    <option value="">Definir depois</option>
+                    {professoresDisponiveis.map((pr) => (
+                      <option key={pr.id} value={pr.id}>
+                        {pr.nome_completo} ({pr.especialidade || "Professor"})
+                      </option>
+                    ))}
+                    <option value="__convidar__">
+                      + Professor ainda não está no Vértice → Gerar código de convite
+                    </option>
+                  </select>
+                  {form.professor_selecao === "__convidar__" && (
+                    <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#1F3F7A]">
+                      <Ticket className="h-3.5 w-3.5 text-[#5A94D4]" />
+                      Ao salvar, abriremos a tela de Convites Únicos pronta para o professor!
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* 4. Perfil Funcional, Comunicação e Interesses */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                <p className="font-extrabold uppercase tracking-wide text-[#1B4965]">
+                  4. Perfil Funcional, Comunicação &amp; Interesses
+                </p>
+
+                <div className="flex flex-wrap gap-4">
+                  <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
                     <input
+                      type="checkbox"
+                      checked={form.possui_laudo}
+                      onChange={(e) => setForm({ ...form, possui_laudo: e.target.checked })}
+                      className="h-4 w-4 rounded accent-[#1B4965]"
+                    />
+                    Possui laudo médico anexado? (Via B)
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={form.usa_caa}
+                      onChange={(e) => setForm({ ...form, usa_caa: e.target.checked })}
+                      className="h-4 w-4 rounded accent-[#1B4965]"
+                    />
+                    Ativar Prancha Visual CAA no App do Aluno
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-600">
+                      Condição / Hipótese (Lista)
+                    </label>
+                    <select
                       value={form.condicao_hipotese}
                       onChange={(e) => setForm({ ...form, condicao_hipotese: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm"
-                    />
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-semibold"
+                    >
+                      {CONDICOES_LISTA.map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">
-                      Comunicação
+                    <label className="mb-1 block font-semibold text-slate-600">
+                      Comunicação (Lista fechada)
                     </label>
-                    <input
+                    <select
                       value={form.comunicacao_canal}
                       onChange={(e) => setForm({ ...form, comunicacao_canal: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm"
-                    />
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-semibold"
+                    >
+                      {COMUNICACAO_LISTA.map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
                   </div>
                 </div>
-                <div className="mt-3">
-                  <label className="mb-1 block text-xs font-semibold text-slate-600">
-                    Forças e interesses (separados por vírgula)
+
+                <div>
+                  <label className="mb-1.5 block font-semibold text-slate-600">
+                    Interesses e Hiperfocos Sugeridos (toque para selecionar)
                   </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {INTERESSES_CHIPS.map((it) => (
+                      <button
+                        key={it}
+                        type="button"
+                        onClick={() => toggleInteresse(it)}
+                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                          form.interesses_chips.includes(it)
+                            ? "bg-[#1F3F7A] text-white"
+                            : "border border-slate-300 bg-white text-slate-700 hover:bg-[#EAF2FB]"
+                        }`}
+                      >
+                        {form.interesses_chips.includes(it) ? "★ " : "+ "}
+                        {it}
+                      </button>
+                    ))}
+                  </div>
                   <input
-                    value={form.forcas}
-                    onChange={(e) => setForm({ ...form, forcas: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm"
-                    placeholder="Ex.: Dinossauros, Lego, Música"
+                    value={form.forcas_extra}
+                    onChange={(e) => setForm({ ...form, forcas_extra: e.target.value })}
+                    className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5"
+                    placeholder="Outros interesses (separados por vírgula)..."
                   />
                 </div>
               </div>
@@ -388,16 +720,20 @@ export function ListaCriancasClient({
                 <button
                   type="button"
                   onClick={() => setModalAberto(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                  className="cursor-pointer rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={salvando}
-                  className="rounded-xl bg-[var(--vertice-primaria,#1B4965)] px-5 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                  className="cursor-pointer rounded-xl bg-[var(--vertice-primaria,#1B4965)] px-5 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
                 >
-                  {salvando ? "Salvando..." : "Cadastrar e Abrir Perfil"}
+                  {salvando
+                    ? "Salvando..."
+                    : form.professor_selecao === "__convidar__"
+                    ? "Cadastrar e Gerar Convite do Professor"
+                    : "Cadastrar e Abrir Perfil"}
                 </button>
               </div>
             </form>

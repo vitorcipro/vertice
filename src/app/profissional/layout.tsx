@@ -1,9 +1,21 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { Stethoscope, Smartphone, ArrowLeft } from "lucide-react";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { MasterSwitcher } from "@/components/master-switcher";
 import { ProfissionalShellLayout } from "@/components/profissional/shell-layout";
+import { VerticeLogo } from "@/components/vertice-logo";
 import type { HeaderNotification } from "@/components/profissional/user-settings-menu";
+
+interface SolicResumo {
+  id: string;
+  aluno_id: string;
+  aluno_nome: string;
+  responsavel_nome: string;
+  mensagem_familia?: string;
+  criado_em: string;
+}
 
 export default async function ProfissionalLayout({
   children,
@@ -23,7 +35,7 @@ export default async function ProfissionalLayout({
   const hojeInicio = new Date();
   hojeInicio.setHours(0, 0, 0, 0);
 
-  const [perfilRes, pendingPlansRes, openDivRes, alunosRes, logsIaRes, agendaRes] =
+  const [perfilRes, pendingPlansRes, openDivRes, alunosRes, logsIaRes, agendaRes, solicRes] =
     await Promise.all([
       supabase
         .from("perfis_usuarios")
@@ -45,7 +57,7 @@ export default async function ProfissionalLayout({
       supabase
         .from("alunos")
         .select(
-          "id, nome, condicao_hipotese, precisa_atencao, nivel_risco, status_resumo, progresso_metas_atual"
+          "id, nome, condicao_hipotese, precisa_atencao, nivel_risco, status_resumo, progresso_metas_atual, profissional_responsavel_id"
         )
         .order("nome"),
       supabase
@@ -62,28 +74,110 @@ export default async function ProfissionalLayout({
         .gte("inicio_em", hojeInicio.toISOString())
         .order("inicio_em", { ascending: true })
         .limit(4),
+      supabase.rpc("listar_solicitacoes_pendentes_profissional"),
     ]);
 
   const perfil = perfilRes.data;
-  const isMaster = perfil?.tipo === "master";
-  const isAllowed = perfil?.tipo === "adm" || isMaster;
+  const tipo = perfil?.tipo || "";
+  const isMaster = tipo === "master";
+  const isApoio = tipo === "profissional_apoio";
+  const isAllowed = [
+    "master",
+    "adm",
+    "profissional",
+    "profissional_apoio",
+    "terapeuta",
+  ].includes(tipo);
+
   if (!isAllowed) {
-    redirect("/home");
+    redirect("/ola");
+  }
+
+  // Layout Web RESTRITO para Profissional de Apoio
+  if (isApoio) {
+    return (
+      <div className="min-h-screen bg-[#EAF2FB] text-[#1F3F7A]">
+        <header className="sticky top-0 z-40 border-b border-[#5A94D4]/25 bg-white shadow-2xs">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+            <div className="flex items-center gap-3">
+              <Link href="/profissional/apoio" className="inline-flex items-center">
+                <VerticeLogo variant="plain" size="sm" />
+              </Link>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#A99BE8]/30 px-2.5 py-1 text-[11px] font-extrabold text-[#1F3F7A]">
+                <Stethoscope className="h-3.5 w-3.5 text-[#5A94D4]" />
+                Profissional de Apoio
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs">
+              <Link
+                href="/profissional/apoio"
+                className="rounded-xl bg-[#EAF2FB] px-3 py-2 font-extrabold text-[#1F3F7A] hover:bg-[#5A94D4]/20"
+              >
+                Minhas Crianças
+              </Link>
+              <Link
+                href="/mobile"
+                className="inline-flex items-center gap-1 rounded-xl border border-[#5A94D4]/35 bg-white px-3 py-2 font-bold text-[#1F3F7A] hover:bg-[#EAF2FB]"
+              >
+                <Smartphone className="h-3.5 w-3.5 text-[#5A94D4]" />
+                Mobile
+              </Link>
+              <Link
+                href="/ola"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#1F3F7A] px-3 py-2 font-extrabold text-white hover:opacity-95"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Início / Sair
+              </Link>
+            </div>
+          </div>
+        </header>
+        <main className="px-4 py-6">{children}</main>
+      </div>
+    );
   }
 
   const alunos = alunosRes.data || [];
-  const alunosMap = new Map(alunos.map((a) => [a.id, a]));
-  const pendingPlans = pendingPlansRes.data || [];
-  const openDivs = openDivRes.data || [];
-  const iaAlerts = logsIaRes.data || [];
-  const nextAgenda = agendaRes.data || [];
+  const alunosResponsavel = isMaster
+    ? alunos
+    : alunos.filter((a) => a.profissional_responsavel_id === user.id);
+  const alunosRespMap = new Map(alunosResponsavel.map((a) => [a.id, a]));
 
-  // Montar lista unificada de notificações priorizadas
+  const pendingPlans = (pendingPlansRes.data || []).filter(
+    (p) => isMaster || (p.aluno_id && alunosRespMap.has(p.aluno_id))
+  );
+  const openDivs = (openDivRes.data || []).filter(
+    (d) => isMaster || (d.aluno_id && alunosRespMap.has(d.aluno_id))
+  );
+  const iaAlerts = (logsIaRes.data || []).filter(
+    (l) => isMaster || (l.aluno_id && alunosRespMap.has(l.aluno_id))
+  );
+  const nextAgenda = (agendaRes.data || []).filter(
+    (ag) => isMaster || !ag.aluno_id || alunosRespMap.has(ag.aluno_id)
+  );
+  const solicitacoesPendentes: SolicResumo[] = Array.isArray(solicRes.data)
+    ? (solicRes.data as SolicResumo[])
+    : [];
+
   const notifications: HeaderNotification[] = [];
 
-  // 1. Logs IA sinalizados pelo Radar de Governança
+  for (const sol of solicitacoesPendentes) {
+    notifications.push({
+      id: `solic-${sol.id}`,
+      tipo: "validacao",
+      badge: "Nova Solicitação • Família",
+      titulo: `Assumir criança — ${sol.aluno_nome}`,
+      descricao:
+        sol.mensagem_familia ||
+        `${sol.responsavel_nome} escolheu você na anamnese. Clique para assumir como responsável.`,
+      href: "/profissional/criancas",
+      criadoEm: sol.criado_em,
+    });
+  }
+
   for (const log of iaAlerts) {
-    const al = log.aluno_id ? alunosMap.get(log.aluno_id) : null;
+    const al = log.aluno_id ? alunosRespMap.get(log.aluno_id) : null;
     notifications.push({
       id: `ia-${log.id}`,
       tipo: "ia_risco",
@@ -95,9 +189,8 @@ export default async function ProfissionalLayout({
     });
   }
 
-  // 2. Divergências ativas (Casa x Escola / Clínica)
   for (const d of openDivs) {
-    const al = d.aluno_id ? alunosMap.get(d.aluno_id) : null;
+    const al = d.aluno_id ? alunosRespMap.get(d.aluno_id) : null;
     notifications.push({
       id: `div-${d.id}`,
       tipo: "divergencia",
@@ -109,8 +202,7 @@ export default async function ProfissionalLayout({
     });
   }
 
-  // 3. Alunos que precisam de atenção / estagnação de metas
-  for (const al of alunos) {
+  for (const al of alunosResponsavel) {
     if (al.precisa_atencao || al.nivel_risco === "vermelho" || al.nivel_risco === "laranja") {
       notifications.push({
         id: `atencao-${al.id}`,
@@ -125,9 +217,8 @@ export default async function ProfissionalLayout({
     }
   }
 
-  // 4. Planos PEI aguardando validação
   for (const pl of pendingPlans) {
-    const al = pl.aluno_id ? alunosMap.get(pl.aluno_id) : null;
+    const al = pl.aluno_id ? alunosRespMap.get(pl.aluno_id) : null;
     notifications.push({
       id: `pei-${pl.id}`,
       tipo: "validacao",
@@ -139,7 +230,6 @@ export default async function ProfissionalLayout({
     });
   }
 
-  // 5. Próximos compromissos da Agenda
   for (const ag of nextAgenda) {
     const dt = new Date(ag.inicio_em);
     const dataFmt = dt.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
@@ -166,13 +256,14 @@ export default async function ProfissionalLayout({
     <div className="flex min-h-screen flex-col bg-[#363636]">
       <MasterSwitcher visible={isMaster} />
       <ProfissionalShellLayout
+        hasMasterBar={isMaster}
         userId={user.id}
         userEmail={user.email || ""}
         professionalName={displayName}
         professionalRoleLabel={displayRole}
         professionalRegistry={perfil?.registro_conselho || ""}
         professionalPhone={perfil?.telefone || ""}
-        validationCount={pendingPlans.length}
+        validationCount={pendingPlans.length + solicitacoesPendentes.length}
         alertCount={notifications.length}
         notifications={notifications}
         quickStudents={alunos}

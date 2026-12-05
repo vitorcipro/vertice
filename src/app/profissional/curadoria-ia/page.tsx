@@ -1,0 +1,55 @@
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
+import { CuradoriaIaClient } from "@/components/profissional/curadoria-ia-client";
+
+export default async function CuradoriaIaPage() {
+  await connection();
+  const supabase = await createVerticeServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const [alunosRes, feedbacksRes, memoriasRes, ragRes, microRes] = await Promise.all([
+    supabase
+      .from("alunos")
+      .select("id, nome, condicao_hipotese")
+      .order("nome", { ascending: true }),
+    supabase
+      .from("ia_feedbacks")
+      .select("*")
+      .order("criado_em", { ascending: false })
+      .limit(40),
+    supabase
+      .from("ia_memoria_crianca")
+      .select("*")
+      .eq("ativo", true)
+      .order("atualizado_em", { ascending: false })
+      .limit(60),
+    supabase
+      .from("base_conhecimento_curada")
+      .select("*")
+      .order("criado_em", { ascending: false })
+      .limit(40),
+    supabase
+      .from("microlicoes")
+      .select("*")
+      .order("criado_em", { ascending: false })
+      .limit(40),
+  ]);
+
+  return (
+    <CuradoriaIaClient
+      usuarioAtualId={user.id}
+      alunos={alunosRes.data || []}
+      feedbacksIniciais={feedbacksRes.data || []}
+      memoriasIniciais={memoriasRes.data || []}
+      ragInicial={ragRes.data || []}
+      microlicoesIniciais={microRes.data || []}
+    />
+  );
+}

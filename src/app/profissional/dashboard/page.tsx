@@ -3,6 +3,7 @@ import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import {
   DashboardInteractive,
   type DashboardKpis,
+  type DashboardPrefsData,
 } from "@/components/profissional/dashboard-interactive";
 
 export default async function DashboardProfissionalPage() {
@@ -11,6 +12,8 @@ export default async function DashboardProfissionalPage() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  const agoraIso = new Date().toISOString();
 
   const [
     perfilRes,
@@ -21,16 +24,25 @@ export default async function DashboardProfissionalPage() {
     bnccRes,
     relatosRes,
     agendaRes,
+    alertasRes,
+    indicacoesRes,
+    prefsRes,
   ] = await Promise.all([
     supabase
       .from("perfis_usuarios")
       .select("nome_completo, tipo")
       .eq("id", user?.id || "")
       .maybeSingle(),
-    supabase.from("v_dashboard_kpis").select("*").limit(1).maybeSingle(),
+    supabase
+      .from("v_dashboard_kpis")
+      .select("*")
+      .eq("profissional_id", user?.id || "")
+      .maybeSingle(),
     supabase
       .from("alunos")
-      .select("id, nome, via_entrada, condicao_hipotese, progresso_metas_atual, meta_principal_label, nivel_risco")
+      .select(
+        "id, nome, via_entrada, condicao_hipotese, progresso_metas_atual, meta_principal_label, nivel_risco, precisa_atencao, profissional_responsavel_id"
+      )
       .order("nome"),
     supabase
       .from("divergencias")
@@ -39,7 +51,9 @@ export default async function DashboardProfissionalPage() {
       .order("criado_em", { ascending: false }),
     supabase
       .from("logs_interacao_ia")
-      .select("id, aluno_id, usuario_papel, usuario_nome, resumo_para_profissional, mensagem_usuario, nivel_risco, criado_em")
+      .select(
+        "id, aluno_id, usuario_papel, usuario_nome, resumo_para_profissional, mensagem_usuario, nivel_risco, criado_em"
+      )
       .order("criado_em", { ascending: false })
       .limit(15),
     supabase
@@ -56,12 +70,56 @@ export default async function DashboardProfissionalPage() {
       .from("agenda_compromissos")
       .select("id, titulo, subtitulo, inicio_em, fim_em")
       .eq("status", "agendado")
+      .gte("fim_em", agoraIso)
       .order("inicio_em", { ascending: true })
       .limit(8),
+    supabase
+      .from("alertas_criticos_ia")
+      .select("*")
+      .in("status", ["pendente", "ciente"])
+      .order("criado_em", { ascending: false })
+      .limit(20),
+    supabase
+      .from("indicacoes_apoio")
+      .select("*")
+      .eq("status", "pendente")
+      .order("criado_em", { ascending: false })
+      .limit(20),
+    supabase
+      .from("preferencias_dashboard")
+      .select("kpis_ordem, kpis_visiveis, central_abas_ordem, central_abas_visiveis")
+      .eq("usuario_id", user?.id || "")
+      .maybeSingle(),
   ]);
 
-  const students = alunosRes.data || [];
-  const nameById = new Map(students.map((s) => [s.id, s.nome]));
+  const isMasterDash =
+    perfilRes.data?.tipo === "master" || perfilRes.data?.tipo === "adm";
+  const allStudents = alunosRes.data || [];
+  const students = isMasterDash
+    ? allStudents
+    : allStudents.filter((s) => s.profissional_responsavel_id === user?.id);
+
+  const nameById = new Map(allStudents.map((s) => [s.id, s.nome]));
+  const respIds = new Set(students.map((s) => s.id));
+
+  const filteredDivs = (divRes.data || []).filter(
+    (d) => isMasterDash || respIds.has(d.aluno_id)
+  );
+  const filteredLogs = (logsRes.data || []).filter(
+    (l) => isMasterDash || !l.aluno_id || respIds.has(l.aluno_id)
+  );
+  const filteredBncc = (bnccRes.data || []).filter(
+    (b) => isMasterDash || respIds.has(b.aluno_id)
+  );
+  const filteredRelatos = (relatosRes.data || []).filter(
+    (r) => isMasterDash || respIds.has(r.aluno_id)
+  );
+  const filteredAlertas = (alertasRes.data || []).filter(
+    (a) => isMasterDash || !a.aluno_id || respIds.has(a.aluno_id)
+  );
+  const filteredIndicacoes = (indicacoesRes.data || []).filter(
+    (i) => isMasterDash || respIds.has(i.aluno_id)
+  );
 
   const fallbackKpis: DashboardKpis = {
     total_alunos: students.length,
@@ -74,9 +132,15 @@ export default async function DashboardProfissionalPage() {
               100
           )
         : 0,
-    divergencias_ativas: (divRes.data || []).length,
+    divergencias_ativas: filteredDivs.length,
     planos_para_validar: 0,
-    precisam_atencao: students.filter((s) => Number(s.progresso_metas_atual) < 40).length,
+    precisam_atencao: students.filter(
+      (s) =>
+        s.precisa_atencao ||
+        Number(s.progresso_metas_atual) < 40 ||
+        s.nivel_risco === "laranja" ||
+        s.nivel_risco === "vermelho"
+    ).length,
     engajamento_semanal_percentual: 0,
     prontos_revisao_bimestral: 0,
   };
@@ -88,7 +152,9 @@ export default async function DashboardProfissionalPage() {
         percentual_progredindo: Number(
           kpiRes.data.percentual_progredindo ?? fallbackKpis.percentual_progredindo
         ),
-        divergencias_ativas: Number(kpiRes.data.divergencias_ativas ?? fallbackKpis.divergencias_ativas),
+        divergencias_ativas: Number(
+          kpiRes.data.divergencias_ativas ?? fallbackKpis.divergencias_ativas
+        ),
         planos_para_validar: Number(kpiRes.data.planos_para_validar ?? 0),
         precisam_atencao: Number(kpiRes.data.precisam_atencao ?? fallbackKpis.precisam_atencao),
         engajamento_semanal_percentual: Number(kpiRes.data.engajamento_semanal_percentual ?? 0),
@@ -96,33 +162,47 @@ export default async function DashboardProfissionalPage() {
       }
     : fallbackKpis;
 
-  const isMaster = perfilRes.data?.tipo === "master";
-  const professionalName = isMaster
-    ? "Dra. Helena Vasconcelos"
-    : perfilRes.data?.nome_completo || "Profissional";
+  const initialPrefs: DashboardPrefsData | null = prefsRes.data
+    ? {
+        kpis_ordem: prefsRes.data.kpis_ordem,
+        kpis_visiveis: prefsRes.data.kpis_visiveis,
+        central_abas_ordem: prefsRes.data.central_abas_ordem,
+        central_abas_visiveis: prefsRes.data.central_abas_visiveis,
+      }
+    : null;
 
   return (
     <DashboardInteractive
-      professionalName={professionalName}
+      professionalName={perfilRes.data?.nome_completo || "Profissional Responsável"}
+      usuarioAtualId={user?.id || ""}
+      initialPrefs={initialPrefs}
       kpis={kpis}
       students={students}
-      divergences={(divRes.data || []).map((d) => ({
+      divergences={filteredDivs.map((d) => ({
         ...d,
-        aluno_nome: nameById.get(d.aluno_id) || "Aluno",
+        aluno_nome: nameById.get(d.aluno_id) || "Criança",
       }))}
-      aiLogs={(logsRes.data || []).map((l) => ({
+      aiLogs={filteredLogs.map((l) => ({
         ...l,
-        aluno_nome: l.aluno_id ? nameById.get(l.aluno_id) || "Aluno" : "Visão Geral",
+        aluno_nome: l.aluno_id ? nameById.get(l.aluno_id) || "Criança" : "Geral",
       }))}
-      bnccActivities={(bnccRes.data || []).map((b) => ({
+      bnccActivities={filteredBncc.map((b) => ({
         ...b,
-        aluno_nome: nameById.get(b.aluno_id) || "Aluno",
+        aluno_nome: nameById.get(b.aluno_id) || "Criança",
       }))}
-      reports={(relatosRes.data || []).map((r) => ({
+      reports={filteredRelatos.map((r) => ({
         ...r,
-        aluno_nome: nameById.get(r.aluno_id) || "Aluno",
+        aluno_nome: nameById.get(r.aluno_id) || "Criança",
       }))}
       appointments={agendaRes.data || []}
+      criticalAlerts={filteredAlertas.map((a) => ({
+        ...a,
+        aluno_nome: a.aluno_id ? nameById.get(a.aluno_id) || "Criança" : "Geral",
+      }))}
+      supportIndications={filteredIndicacoes.map((i) => ({
+        ...i,
+        aluno_nome: nameById.get(i.aluno_id) || "Criança",
+      }))}
     />
   );
 }

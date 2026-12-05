@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
 
-export default async function MobilePage() {
+export default async function MobileAppPage() {
   await connection();
   const supabase = await createVerticeServerClient();
   const {
@@ -14,28 +14,33 @@ export default async function MobilePage() {
     redirect("/login");
   }
 
-  const { data: perfil } = await supabase
-    .from("perfis_usuarios")
-    .select("id, nome_completo, tipo, especialidade")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  const isMaster = perfil?.tipo === "master" || perfil?.tipo === "adm";
-
   const [
+    perfilRes,
     alunosRes,
-    jogosAtribRes,
+    jogosRes,
     metasRes,
     relatosRes,
     bnccRes,
     bibJogosRes,
     bibAtivRes,
     metasFamRes,
+    vinculosRes,
+    relatoriosRes,
+    alertasRes,
+    indicacoesRes,
+    rotinasFamRes,
+    microlicoesRes,
+    microIntRes,
   ] = await Promise.all([
+    supabase
+      .from("perfis_usuarios")
+      .select("id, nome_completo, tipo, especialidade")
+      .eq("id", user.id)
+      .maybeSingle(),
     supabase
       .from("alunos")
       .select(
-        "id, nome, nome_preferido, data_nascimento, ano_escolar, condicao_hipotese, forcas_hiperfocos, perfil_sensorial, usa_caa, progresso_metas_atual, via_entrada, responsavel_1, responsavel_2, foto_url, familia_grupo, restricoes_escola, indicacoes_aee, plano_acolhimento_escola"
+        "id, nome, nome_preferido, data_nascimento, ano_escolar, escola, comunicacao_canal, nivel_suporte_global, medicacao_cuidados, perfil_sensorial, barreiras_conhecidas, status_resumo, condicao_hipotese, forcas_hiperfocos, usa_caa, progresso_metas_atual, via_entrada, responsavel_1, responsavel_2, foto_url, familia_grupo, restricoes_escola, indicacoes_aee, plano_acolhimento_escola, profissional_responsavel_id, codigo_acesso_aluno, modo_senha_aluno, pin_saida_pais, modo_interface_aluno, tema_visual_aluno"
       )
       .order("nome", { ascending: true }),
     supabase
@@ -45,43 +50,81 @@ export default async function MobilePage() {
       .order("numero_jogo", { ascending: true }),
     supabase
       .from("metas_plano")
-      .select("id, aluno_id, titulo, descricao, ambiente, progresso_percentual")
+      .select("id, aluno_id, habilidade, atividade_nome, ambiente, progresso_percentual")
       .eq("ativa", true)
       .order("codigo_numero", { ascending: true }),
     supabase
       .from("registros_evolucao")
-      .select("id, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em")
+      .select("id, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em, anexo_foto_url, anexo_audio_url")
       .order("ocorrido_em", { ascending: false })
       .limit(40),
     supabase
       .from("atividades_bncc")
-      .select("id, aluno_id, materia, titulo, objetivo_pedagogico, notas_adaptacao_ia, url_original, status_auditoria")
+      .select("id, aluno_id, materia, escopo, titulo, objetivo_pedagogico, notas_adaptacao_ia, url_original, status_auditoria")
       .order("criado_em", { ascending: false })
-      .limit(35),
+      .limit(30),
     supabase
       .from("biblioteca_jogos")
-      .select(
-        "id, codigo_catalogo, titulo, categoria, duracao_minutos, descricao, funcoes_cognitivas, origem_tipo, provedor, url_externa, faixa_etaria"
-      )
+      .select("id, codigo_catalogo, titulo, categoria, duracao_minutos, descricao, funcoes_cognitivas, origem_tipo, provedor, url_externa")
       .eq("ativo", true)
       .order("codigo_catalogo", { ascending: true }),
     supabase
       .from("biblioteca_atividades")
-      .select("id, titulo, materia, faixa_etaria, objetivo_pedagogico, adaptacoes_dua, url_material")
+      .select("id, titulo, materia, faixa_etaria, objetivo_pedagogico, adaptacoes_dua, url_material, origem_tipo")
       .eq("ativo", true)
-      .order("materia", { ascending: true }),
+      .order("criado_em", { ascending: false }),
     supabase
       .from("metas_familia")
       .select("*")
-      .order("status", { ascending: false })
       .order("criado_em", { ascending: false }),
+    supabase
+      .from("vinculos_acesso")
+      .select("aluno_id, papel_vinculo")
+      .eq("usuario_id", user.id)
+      .eq("ativo", true),
+    supabase
+      .from("relatorios_especialistas")
+      .select("id, aluno_id, especialista_nome, especialidade, titulo, resumo_clinico, url_anexo, data_relatorio, criado_em")
+      .order("data_relatorio", { ascending: false })
+      .limit(30),
+    supabase
+      .from("alertas_criticos_ia")
+      .select("*")
+      .in("status", ["pendente", "ciente"])
+      .order("criado_em", { ascending: false })
+      .limit(30),
+    supabase
+      .from("indicacoes_apoio")
+      .select("*")
+      .eq("status", "pendente")
+      .order("criado_em", { ascending: false })
+      .limit(30),
+    supabase
+      .from("rotinas_familiares")
+      .select("*")
+      .order("criado_em", { ascending: false }),
+    supabase
+      .from("microlicoes")
+      .select("*")
+      .eq("ativo", true)
+      .order("criado_em", { ascending: false }),
+    supabase
+      .from("microlicoes_interacoes")
+      .select("*")
+      .eq("usuario_id", user.id),
   ]);
 
-  const initialRole: "pai" | "professor" | "aluno" =
-    perfil?.tipo === "professor"
-      ? "professor"
-      : perfil?.tipo === "aluno"
+  const perfil = perfilRes.data;
+  const userTipo = perfil?.tipo || "pai";
+  const isMaster = userTipo === "master" || userTipo === "adm";
+
+  const initialRole: "pai" | "professor" | "aluno" | "profissional" =
+    userTipo === "aluno"
       ? "aluno"
+      : userTipo === "professor"
+      ? "professor"
+      : userTipo === "profissional" || userTipo === "profissional_apoio"
+      ? "profissional"
       : "pai";
 
   return (
@@ -90,15 +133,24 @@ export default async function MobilePage() {
       userId={user.id}
       userEmail={user.email || ""}
       userName={perfil?.nome_completo || "Usuário Vértice"}
+      userTipo={userTipo}
+      userEspecialidade={perfil?.especialidade || ""}
       initialRole={initialRole}
       alunos={alunosRes.data || []}
-      jogosAtribuidos={jogosAtribRes.data || []}
+      jogosAtribuidos={jogosRes.data || []}
       metas={metasRes.data || []}
       relatos={relatosRes.data || []}
       atividadesBncc={bnccRes.data || []}
       bibliotecaJogos={bibJogosRes.data || []}
       bibliotecaAtividades={bibAtivRes.data || []}
       metasFamilia={metasFamRes.data || []}
+      vinculosUsuario={vinculosRes.data || []}
+      relatoriosEspecialistas={relatoriosRes.data || []}
+      alertasCriticos={alertasRes.data || []}
+      indicacoesApoio={indicacoesRes.data || []}
+      rotinasFamiliares={rotinasFamRes.data || []}
+      microlicoes={microlicoesRes.data || []}
+      microlicoesInteracoes={microIntRes.data || []}
     />
   );
 }

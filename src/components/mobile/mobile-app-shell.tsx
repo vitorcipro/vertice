@@ -38,12 +38,31 @@ import {
   ClipboardList,
   ShieldAlert,
   Lock,
+  Stethoscope,
+  KeyRound,
+  Delete,
+  Ticket,
+  Bell,
+  BellRing,
+  RotateCcw,
+  Volume2,
+  Palette,
+  MessageSquareHeart,
+  ThumbsDown,
+  BookMarked,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { uploadVerticeAvatar, uploadVerticeDocumento } from "@/lib/vertice-storage";
 import { VerticeLogo } from "@/components/vertice-logo";
 import { MiniJogoMemoria } from "@/components/mobile/mini-jogo-memoria";
 import { IaBusyAlert } from "@/components/ia-busy-alert";
+import { VerticeMarkdown } from "@/components/vertice-markdown";
+import { PranchaCaa } from "@/components/mobile/prancha-caa";
+import { CodigoVinculoFamilia } from "@/components/mobile/codigo-vinculo-familia";
+import { TrilhasMicrolicoes } from "@/components/mobile/trilhas-microlicoes";
+import { AnexoMidiaRelato } from "@/components/mobile/anexo-midia-relato";
+import { falarTextoPtBr } from "@/lib/vertice-speech";
+import { FIGURAS_SENHA_ALUNO, formatarSegredoAluno, type ModoSenhaAluno } from "@/lib/vertice-auth-helpers";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface MobileShellProps {
@@ -51,7 +70,9 @@ interface MobileShellProps {
   userId: string;
   userEmail: string;
   userName: string;
-  initialRole: "pai" | "professor" | "aluno";
+  userTipo?: string;
+  userEspecialidade?: string;
+  initialRole: "pai" | "professor" | "aluno" | "profissional";
   alunos: any[];
   jogosAtribuidos: any[];
   metas: any[];
@@ -60,7 +81,61 @@ interface MobileShellProps {
   bibliotecaJogos: any[];
   bibliotecaAtividades: any[];
   metasFamilia: any[];
+  vinculosUsuario?: Array<{ aluno_id: string; papel_vinculo: string }>;
+  relatoriosEspecialistas?: any[];
+  alertasCriticos?: any[];
+  indicacoesApoio?: any[];
+  rotinasFamiliares?: any[];
+  microlicoes?: any[];
+  microlicoesInteracoes?: any[];
 }
+
+const TEMAS_ALUNO: Record<
+  string,
+  { label: string; emoji: string; headerGrad: string; bgClass: string; desc: string }
+> = {
+  calmo_neutro: {
+    label: "Calmo Neutro",
+    emoji: "☁️",
+    headerGrad: "linear-gradient(135deg, #1F3F7A 0%, #5A94D4 100%)",
+    bgClass: "bg-[#EAF2FB]",
+    desc: "Azul suave oficial",
+  },
+  espaco: {
+    label: "Espaço",
+    emoji: "🪐",
+    headerGrad: "linear-gradient(135deg, #1E2952 0%, #5B5EA6 100%)",
+    bgClass: "bg-[#EEF0FA]",
+    desc: "Estrelas tranquilas",
+  },
+  dinossauros: {
+    label: "Dinossauros",
+    emoji: "🦕",
+    headerGrad: "linear-gradient(135deg, #284C3D 0%, #568C73 100%)",
+    bgClass: "bg-[#EDF6F1]",
+    desc: "Verde folha suave",
+  },
+  futebol: {
+    label: "Futebol",
+    emoji: "⚽",
+    headerGrad: "linear-gradient(135deg, #1F4E5F 0%, #3E8E7E 100%)",
+    bgClass: "bg-[#ECF6F4]",
+    desc: "Campo calmo",
+  },
+  natureza: {
+    label: "Natureza",
+    emoji: "🌿",
+    headerGrad: "linear-gradient(135deg, #2C5E4F 0%, #6DA38E 100%)",
+    bgClass: "bg-[#EFF7F3]",
+    desc: "Folhas e brisa",
+  },
+};
+
+const MODOS_INTERFACE_ALUNO = [
+  { id: "caa_pictogramas", label: "Modo CAA", desc: "Prancha visual com voz" },
+  { id: "visual_guiado", label: "Visual Guiado", desc: "Ícones + áudio suave" },
+  { id: "explorador", label: "Explorador", desc: "Pré-adolescentes" },
+] as const;
 
 function calcularIdadeTexto(dataNascimento?: string | null, anoEscolar?: string | null): string {
   if (dataNascimento) {
@@ -254,6 +329,8 @@ export function MobileAppShell({
   userId,
   userEmail,
   userName,
+  userTipo = "pai",
+  userEspecialidade = "",
   initialRole,
   alunos,
   jogosAtribuidos,
@@ -263,6 +340,13 @@ export function MobileAppShell({
   bibliotecaJogos,
   bibliotecaAtividades,
   metasFamilia,
+  vinculosUsuario = [],
+  relatoriosEspecialistas = [],
+  alertasCriticos = [],
+  indicacoesApoio = [],
+  rotinasFamiliares = [],
+  microlicoes = [],
+  microlicoesInteracoes = [],
 }: MobileShellProps) {
   const router = useRouter();
   const fotoInputRef = useRef<HTMLInputElement>(null);
@@ -271,16 +355,56 @@ export function MobileAppShell({
 
   // Navegação e estados base
   const [screen, setScreen] = useState<"splash" | "login" | "app">("app");
-  const [role, setRole] = useState<"pai" | "professor" | "aluno">(initialRole);
+  const [role, setRole] = useState<"pai" | "professor" | "aluno" | "profissional">(initialRole);
+  const [modoAlunoTravadoPais, setModoAlunoTravadoPais] = useState(false);
+  const [modalPinSaida, setModalPinSaida] = useState(false);
+  const [pinSaidaDigitado, setPinSaidaDigitado] = useState("");
+  const [erroPinSaida, setErroPinSaida] = useState<string | null>(null);
+
+  // Configuração da modalidade de senha do Aluno (Figuras / PIN / Senha texto)
+  const [modalConfigSenhaAluno, setModalConfigSenhaAluno] = useState(false);
+  const [novaModSenha, setNovaModSenha] = useState<ModoSenhaAluno>("figuras");
+  const [novasFiguras, setNovasFiguras] = useState<string[]>([]);
+  const [novoPinAluno, setNovoPinAluno] = useState("");
+  const [novaSenhaTexto, setNovaSenhaTexto] = useState("");
+  const [novoPinPais, setNovoPinPais] = useState("2026");
+  const [salvandoSenhaAluno, setSalvandoSenhaAluno] = useState(false);
+  const [erroSenhaAluno, setErroSenhaAluno] = useState<string | null>(null);
+
+  // Estados Visão Mobile Profissional / Apoio
+  const [profTab, setProfTab] = useState<"pacientes" | "alertas" | "parecer" | "ia">("pacientes");
+  const [alertasLocais, setAlertasLocais] = useState<any[]>(alertasCriticos);
+  const [indicacoesLocais, setIndicacoesLocais] = useState<any[]>(indicacoesApoio);
+  const [pushAtivo, setPushAtivo] = useState(false);
+  const [profFichaAberto, setProfFichaAberto] = useState(false);
+  const [profFichaSubTab, setProfFichaSubTab] = useState<"perfil" | "metas" | "bncc">("perfil");
+  const [profRelatoRapido, setProfRelatoRapido] = useState("");
+  const [salvandoProfRelato, setSalvandoProfRelato] = useState(false);
+  const [relatoriosLocais, setRelatoriosLocais] = useState<any[]>(relatoriosEspecialistas);
+  const [profTituloParecer, setProfTituloParecer] = useState("");
+  const [profTextoParecer, setProfTextoParecer] = useState("");
+  const [profArquivoParecer, setProfArquivoParecer] = useState<File | null>(null);
+  const profPdfRef = useRef<HTMLInputElement>(null);
   const [alunosLocais, setAlunosLocais] = useState<any[]>(alunos);
   const [selectedAlunoId, setSelectedAlunoId] = useState<string>(
     alunos.find((a) => a.nome.includes("Lucas"))?.id || alunos[0]?.id || ""
   );
 
   // Abas por perfil
-  const [alunoTab, setAlunoTab] = useState<"missoes" | "jogos" | "ia">("missoes");
-  const [paiTab, setPaiTab] = useState<"hoje" | "relatar" | "ia">("hoje");
-  const [escolaTab, setEscolaTab] = useState<"alunos" | "bncc" | "ia">("alunos");
+  const [alunoTab, setAlunoTab] = useState<"missoes" | "caa" | "jogos" | "ia">("missoes");
+  const [modalTemaAluno, setModalTemaAluno] = useState(false);
+  const [relatoFotoUrl, setRelatoFotoUrl] = useState<string | null>(null);
+  const [relatoAudioUrl, setRelatoAudioUrl] = useState<string | null>(null);
+  const [passeioFotoUrl, setPasseioFotoUrl] = useState<string | null>(null);
+  const [passeioAudioUrl, setPasseioAudioUrl] = useState<string | null>(null);
+  const [escolaFotoUrl, setEscolaFotoUrl] = useState<string | null>(null);
+  const [escolaAudioUrl, setEscolaAudioUrl] = useState<string | null>(null);
+  const [profRelatoFotoUrl, setProfRelatoFotoUrl] = useState<string | null>(null);
+  const [profRelatoAudioUrl, setProfRelatoAudioUrl] = useState<string | null>(null);
+  const [paiTab, setPaiTab] = useState<"hoje" | "relatar" | "trilhas" | "ia">("hoje");
+  const [escolaTab, setEscolaTab] = useState<"alunos" | "bncc" | "trilhas" | "ia">("alunos");
+  const [alunoJogosSubTab, setAlunoJogosSubTab] = useState<"jogos" | "historias">("jogos");
+  const [feedbacksDados, setFeedbacksDados] = useState<Record<number, "funcionou" | "nao_funcionou">>({});
 
   // Estados Aluno (Bateria + Jogo)
   const [bateriaNivel, setBateriaNivel] = useState<"cheia" | "metade" | "baixa" | null>(null);
@@ -308,6 +432,7 @@ export function MobileAppShell({
 
   // Estados Família (Metas em Família compactas + Registros proativos & histórico)
   const [metasFamLocais, setMetasFamLocais] = useState<any[]>(metasFamilia);
+  const [rotinasLocais, setRotinasLocais] = useState<any[]>(rotinasFamiliares);
   const [metaFamExpandidaId, setMetaFamExpandidaId] = useState<string | null>(null);
   const [relatosLocais, setRelatosLocais] = useState<any[]>(relatos);
   const [modoRegistroPais, setModoRegistroPais] = useState<"relato" | "atividade">("relato");
@@ -329,10 +454,12 @@ export function MobileAppShell({
 
   // Chat IA Mobile
   const [chatMsg, setChatMsg] = useState("");
-  const [chatHistory, setChatHistory] = useState<Array<{ from: "user" | "ia"; text: string }>>([]);
+  const [chatHistory, setChatHistory] = useState<Array<{ id?: string; from: "user" | "ia"; text: string; riskLevel?: string }>>([]);
+  const [carregandoHistorico, setCarregandoHistorico] = useState(false);
   const [loadingIa, setLoadingIa] = useState(false);
   const [erroIa, setErroIa] = useState<string | null>(null);
   const [ultimaMensagemErro, setUltimaMensagemErro] = useState<string>("");
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setAlunosLocais(alunos);
@@ -351,22 +478,107 @@ export function MobileAppShell({
   }, [relatos]);
 
   useEffect(() => {
-    if (screen !== "splash") return;
-    const t = setTimeout(() => setScreen("login"), 2400);
-    return () => clearTimeout(t);
-  }, [screen]);
-
-  function notify(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3600);
-  }
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setPushAtivo(Notification.permission === "granted");
+    }
+  }, []);
 
   const alunoAtual = useMemo(
     () => alunosLocais.find((a) => a.id === selectedAlunoId) || alunosLocais[0] || null,
     [alunosLocais, selectedAlunoId]
   );
 
+  useEffect(() => {
+    if (!alunoAtual?.id) return;
+    let cancelado = false;
+    const papelEfetivo =
+      role === "profissional"
+        ? userTipo === "profissional_apoio"
+          ? "profissional_apoio"
+          : "profissional"
+        : role;
+
+    setCarregandoHistorico(true);
+    fetch(`/api/agent?alunoId=${encodeURIComponent(alunoAtual.id)}&papel=${encodeURIComponent(papelEfetivo)}`)
+      .then((r) => (r.ok ? r.json() : { messages: [] }))
+      .then((data) => {
+        if (!cancelado && Array.isArray(data.messages)) {
+          setChatHistory(
+            data.messages.map((m: any) => ({
+              id: m.id,
+              from: m.from === "user" ? "user" : "ia",
+              text: m.text || "",
+              riskLevel: m.riskLevel || "verde",
+            }))
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelado) setCarregandoHistorico(false);
+      });
+
+    return () => {
+      cancelado = true;
+    };
+  }, [alunoAtual?.id, role, userTipo]);
+
+  useEffect(() => {
+    if (screen !== "splash") return;
+    const t = setTimeout(() => setScreen("login"), 2400);
+    return () => clearTimeout(t);
+  }, [screen]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatHistory.length, loadingIa]);
+  function notify(msg: string) {
+
+
+    setToast(msg);
+    setTimeout(() => setToast(null), 3600);
+  }
+
+
   // Detectar irmãos automaticamente (mesma familia_grupo ou mesmo responsável)
+  const temaAlunoKey = (alunoAtual?.tema_visual_aluno && TEMAS_ALUNO[alunoAtual.tema_visual_aluno])
+    ? alunoAtual.tema_visual_aluno
+    : "calmo_neutro";
+  const temaAlunoAtivo = TEMAS_ALUNO[temaAlunoKey] || TEMAS_ALUNO.calmo_neutro;
+  const modoInterfaceAtivo: "caa_pictogramas" | "visual_guiado" | "explorador" =
+    alunoAtual?.modo_interface_aluno === "caa_pictogramas" || alunoAtual?.usa_caa
+      ? "caa_pictogramas"
+      : alunoAtual?.modo_interface_aluno === "explorador"
+      ? "explorador"
+      : "visual_guiado";
+
+  async function handleSalvarPersonalizacaoAluno(novoModo?: string, novoTema?: string) {
+    if (!alunoAtual?.id) return;
+    setAlunosLocais((prev) =>
+      prev.map((a) =>
+        a.id === alunoAtual.id
+          ? {
+              ...a,
+              modo_interface_aluno: novoModo || a.modo_interface_aluno,
+              tema_visual_aluno: novoTema || a.tema_visual_aluno,
+            }
+          : a
+      )
+    );
+    if (novoModo === "caa_pictogramas") {
+      setAlunoTab("caa");
+    }
+    try {
+      const supabase = createVerticeBrowserClient();
+      await supabase.rpc("atualizar_preferencias_aluno_mobile", {
+        p_aluno_id: alunoAtual.id,
+        p_modo_interface: novoModo || null,
+        p_tema_visual: novoTema || null,
+      });
+      notify("Aparência do seu espaço atualizada!");
+    } catch {}
+  }
+
   const familiaAtualNome = useMemo(() => extrairGrupoFamilia(alunoAtual), [alunoAtual]);
 
   const irmaosDaFamilia = useMemo(() => {
@@ -569,6 +781,8 @@ export function MobileAppShell({
       descricao: textoFinal,
       sentimento: humor,
       nivel_risco: humor === "alerta" ? "laranja" : "amarelo",
+      anexo_foto_url: escolaFotoUrl,
+      anexo_audio_url: escolaAudioUrl,
     });
 
     if (!error) {
@@ -586,6 +800,8 @@ export function MobileAppShell({
         [aluno.id]: [...(prev[aluno.id] || []), humor === "alerta" ? "Crise registrada" : "Apoio registrado"],
       }));
       setEscolaRelatoTexto("");
+      setEscolaFotoUrl(null);
+      setEscolaAudioUrl(null);
       setEscolaSheetRelato(null);
       notify(`Relato salvo e enviado para a Dra. Helena!`);
       router.refresh();
@@ -665,10 +881,10 @@ export function MobileAppShell({
     }
 
     const supabase = createVerticeBrowserClient();
-    const { error: upErr } = await supabase
-      .from("alunos")
-      .update({ foto_url: publicUrl })
-      .eq("id", alunoAtual.id);
+    const { error: upErr } = await supabase.rpc("atualizar_foto_aluno", {
+      p_aluno_id: alunoAtual.id,
+      p_foto_url: publicUrl,
+    });
 
     setEnviandoArquivo(false);
     if (!upErr) {
@@ -714,6 +930,24 @@ export function MobileAppShell({
     }
   }
 
+
+  async function handleToggleRotinaOpcional(rot: any) {
+    const proxAtiva = !rot.ativa;
+    setRotinasLocais((prev) =>
+      prev.map((r) => (r.id === rot.id ? { ...r, ativa: proxAtiva } : r))
+    );
+    const supabase = createVerticeBrowserClient();
+    await supabase
+      .from("rotinas_familiares")
+      .update({ ativa: proxAtiva, atualizado_em: new Date().toISOString() })
+      .eq("id", rot.id);
+    notify(
+      proxAtiva
+        ? "Rotina ativada no quadro da casa!"
+        : "Rotina pausada sem problemas — tudo bem adaptar ao ritmo de vocês."
+    );
+  }
+
   async function handleSalvarAtividadeProativaPais(e: React.FormEvent) {
     e.preventDefault();
     if (!ativProativa.titulo.trim() || !alunoAtual) return;
@@ -742,12 +976,14 @@ export function MobileAppShell({
       descricao: detalhes,
       sentimento: "positivo",
       nivel_risco: "verde",
+      anexo_foto_url: passeioFotoUrl,
+      anexo_audio_url: passeioAudioUrl,
     }));
 
     const { data: insertedRows, error } = await supabase
       .from("registros_evolucao")
       .insert(registrosPayload)
-      .select("id, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em");
+      .select("id, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em, anexo_foto_url, anexo_audio_url");
 
     if (!error) {
       await supabase.from("timeline_registros").insert(
@@ -772,6 +1008,8 @@ export function MobileAppShell({
         comoFoi: "",
         paraTodosIrmaos: true,
       });
+      setPasseioFotoUrl(null);
+      setPasseioAudioUrl(null);
       notify("Passeio / atividade registrado para ciência da Dra. Helena!");
       router.refresh();
     } else {
@@ -795,10 +1033,12 @@ export function MobileAppShell({
         autor_nome: autorLabel,
         origem: "familia",
         descricao: relatoTexto.trim(),
-        sentimento: relatoHumor,
+        sentimento: relatoHumor === "alerta" ? "atencao" : relatoHumor,
         nivel_risco: relatoHumor === "alerta" ? "amarelo" : "verde",
+        anexo_foto_url: relatoFotoUrl,
+        anexo_audio_url: relatoAudioUrl,
       })
-      .select("id, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em")
+      .select("id, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em, anexo_foto_url, anexo_audio_url")
       .single();
 
     if (!error) {
@@ -814,6 +1054,8 @@ export function MobileAppShell({
         setRelatosLocais((prev) => [inserted, ...prev]);
       }
       setRelatoTexto("");
+      setRelatoFotoUrl(null);
+      setRelatoAudioUrl(null);
       notify(`Registro de ${primeiroNomeAluno} enviado para a Dra. Helena!`);
       router.refresh();
     } else {
@@ -825,13 +1067,103 @@ export function MobileAppShell({
   // ============================================================================
   // CHAT IA (COM IaBusyAlert)
   // ============================================================================
+  async function handleFeedbackIa(
+    idx: number,
+    avaliacao: "funcionou" | "nao_funcionou"
+  ) {
+    const item = chatHistory[idx];
+    if (!item || item.from !== "ia" || !item.text || !userId) return;
+    if (feedbacksDados[idx] === avaliacao) return;
+
+    const perguntaAnterior =
+      idx > 0 && chatHistory[idx - 1]?.from === "user" ? chatHistory[idx - 1].text : "";
+    const papelEfetivo =
+      role === "profissional"
+        ? userTipo === "profissional_apoio"
+          ? "profissional_apoio"
+          : "profissional"
+        : role;
+
+    setFeedbacksDados((prev) => ({ ...prev, [idx]: avaliacao }));
+
+    try {
+      const supabase = createVerticeBrowserClient();
+      await supabase.from("ia_feedbacks").insert({
+        mensagem_id: item.id || null,
+        usuario_id: userId,
+        aluno_id: alunoAtual?.id || null,
+        papel: papelEfetivo,
+        pergunta_usuario: perguntaAnterior || null,
+        resposta_ia: item.text,
+        avaliacao,
+        status_curadoria: "pendente",
+      });
+
+      // Alimenta Camada 1 (Memória Viva desta criança) para a IA aprender com o retorno prático
+      if (alunoAtual?.id) {
+        const resumoCurto = perguntaAnterior
+          ? `Sobre "${perguntaAnterior.slice(0, 80)}": orientação ${
+              avaliacao === "funcionou" ? "funcionou na prática" : "não ajudou bem"
+            } (${item.text.replace(/\*\*/g, "").slice(0, 110)}...)`
+          : `Orientação IA avaliada como ${avaliacao === "funcionou" ? "útil" : "pouco útil"}: ${item.text
+              .replace(/\*\*/g, "")
+              .slice(0, 120)}`;
+        await supabase.from("ia_memoria_crianca").insert({
+          aluno_id: alunoAtual.id,
+          tipo: avaliacao,
+          resumo: resumoCurto,
+          origem: "feedback_ia",
+          visivel_escola: papelEfetivo === "professor",
+          criado_por: userId,
+        });
+      }
+
+      notify(
+        avaliacao === "funcionou"
+          ? "Obrigado! A IA memorizou o que funcionou para vocês."
+          : "Retorno salvo! Vamos melhorar e avisar a profissional na curadoria."
+      );
+    } catch {
+      notify("Feedback registrado!");
+    }
+  }
+
+  async function limparConversaIa() {
+    if (!alunoAtual?.id) return;
+    const papelEfetivo =
+      role === "profissional"
+        ? userTipo === "profissional_apoio"
+          ? "profissional_apoio"
+          : "profissional"
+        : role;
+    setChatHistory([]);
+    try {
+      await fetch(
+        `/api/agent?alunoId=${encodeURIComponent(alunoAtual.id)}&papel=${encodeURIComponent(papelEfetivo)}`,
+        { method: "DELETE" }
+      );
+      notify("Nova conversa iniciada!");
+    } catch {}
+  }
+
   async function enviarPerguntaIa(textoPergunta: string) {
     const q = textoPergunta.trim();
     if (!q || !alunoAtual || loadingIa) return;
 
+    const papelEfetivo =
+      role === "profissional"
+        ? userTipo === "profissional_apoio"
+          ? "profissional_apoio"
+          : "profissional"
+        : role;
+
     setUltimaMensagemErro(q);
     setErroIa(null);
-    setChatHistory((prev) => [...prev, { from: "user", text: q }]);
+    setChatHistory((prev) => [
+      ...prev,
+      { from: "user", text: q },
+      { from: "ia", text: "", riskLevel: "verde" },
+    ]);
     setChatMsg("");
     setLoadingIa(true);
 
@@ -842,25 +1174,381 @@ export function MobileAppShell({
         body: JSON.stringify({
           alunoId: alunoAtual.id,
           studentId: alunoAtual.id,
-          papel: role,
-          role,
+          papel: papelEfetivo,
+          role: papelEfetivo,
           mensagem: q,
           message: q,
+          stream: true,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || data?.error) {
-        setErroIa(data?.error || "503 high demand");
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setChatHistory((prev) => prev.slice(0, -1));
+        setErroIa(errData?.error || "503 high demand");
+        return;
+      }
+
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("ndjson") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let acumulado = "";
+        let riscoDetectado = "verde";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+
+          for (const line of lines) {
+            const trim = line.trim();
+            if (!trim) continue;
+            try {
+              const ev = JSON.parse(trim);
+              if (ev.type === "meta" && ev.riskLevel) {
+                riscoDetectado = ev.riskLevel;
+              } else if (ev.type === "delta" && ev.text) {
+                acumulado += ev.text;
+                setChatHistory((prev) => {
+                  const next = [...prev];
+                  next[next.length - 1] = {
+                    from: "ia",
+                    text: acumulado,
+                    riskLevel: riscoDetectado,
+                  };
+                  return next;
+                });
+              } else if (ev.type === "done" && ev.iaMessageId) {
+                setChatHistory((prev) => {
+                  const next = [...prev];
+                  if (next.length > 0) {
+                    next[next.length - 1] = { ...next[next.length - 1], id: ev.iaMessageId };
+                  }
+                  return next;
+                });
+              } else if (ev.type === "error") {
+                setChatHistory((prev) => prev.slice(0, -1));
+                setErroIa(ev.error || "503 high demand");
+              }
+            } catch {}
+          }
+        }
       } else {
-        setChatHistory((prev) => [
-          ...prev,
-          { from: "ia", text: data.resposta || data.reply || "Prontinho! Como posso ajudar mais?" },
-        ]);
+        const data = await res.json();
+        if (data?.error) {
+          setChatHistory((prev) => prev.slice(0, -1));
+          setErroIa(data.error);
+        } else {
+          setChatHistory((prev) => {
+            const next = [...prev];
+            next[next.length - 1] = {
+              from: "ia",
+              text: data.resposta || data.reply || "Prontinho! Como posso ajudar mais?",
+              riskLevel: data.riskLevel || "verde",
+            };
+            return next;
+          });
+        }
       }
     } catch (err: any) {
+      setChatHistory((prev) => prev.slice(0, -1));
       setErroIa(err?.message || "503 high demand");
     } finally {
       setLoadingIa(false);
+    }
+  }
+
+  async function handleAtivarPush() {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      notify("Seu navegador não suporta notificações Push.");
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm === "granted") {
+      setPushAtivo(true);
+      try {
+        const supabase = createVerticeBrowserClient();
+        await supabase.from("push_subscriptions").upsert(
+          {
+            usuario_id: userId,
+            endpoint: `pwa-local://${userId}`,
+            dispositivo_label: navigator.userAgent.slice(0, 80),
+            ativo: true,
+            atualizado_em: new Date().toISOString(),
+          },
+          { onConflict: "usuario_id,endpoint" }
+        );
+        new Notification("Vértice • Alertas Críticos Ativos", {
+          body: "Você receberá avisos imediatos quando houver alerta laranja ou vermelho na sua carteira.",
+        });
+      } catch {}
+      notify("Notificações Push ativadas com sucesso!");
+    } else {
+      notify("Permissão de notificação bloqueada no navegador.");
+    }
+  }
+
+  async function handleAtualizarAlerta(alertaId: string, novoStatus: "ciente" | "resolvido") {
+    setAlertasLocais((prev) =>
+      novoStatus === "resolvido"
+        ? prev.filter((a) => a.id !== alertaId)
+        : prev.map((a) => (a.id === alertaId ? { ...a, status: novoStatus } : a))
+    );
+    const supabase = createVerticeBrowserClient();
+    await supabase
+      .from("alertas_criticos_ia")
+      .update({
+        status: novoStatus,
+        resolvido_por: userId,
+        resolvido_em: novoStatus === "resolvido" ? new Date().toISOString() : null,
+      })
+      .eq("id", alertaId);
+    notify(novoStatus === "resolvido" ? "Alerta marcado como resolvido!" : "Ciência registrada!");
+  }
+
+  async function handleAvaliarIndicacao(ind: any, decisao: "aceita_tempo_livre" | "recusada") {
+    setIndicacoesLocais((prev) => prev.filter((i) => i.id !== ind.id));
+    const supabase = createVerticeBrowserClient();
+    await supabase
+      .from("indicacoes_apoio")
+      .update({
+        status: decisao,
+        avaliado_por: userId,
+        avaliado_em: new Date().toISOString(),
+      })
+      .eq("id", ind.id);
+    notify(
+      decisao === "aceita_tempo_livre"
+        ? `Indicação "${ind.titulo}" aprovada como Tempo Livre!`
+        : "Indicação dispensada."
+    );
+  }
+
+  async function handleValidarBnccMobile(bnccId: string, novoStatus: "adequada" | "precisa_ajuste") {
+    setBnccLocais((prev) =>
+      prev.map((b) => (b.id === bnccId ? { ...b, status_auditoria: novoStatus } : b))
+    );
+    const supabase = createVerticeBrowserClient();
+    const { error } = await supabase
+      .from("atividades_bncc")
+      .update({ status_auditoria: novoStatus })
+      .eq("id", bnccId);
+    if (!error) {
+      notify(
+        novoStatus === "adequada"
+          ? "Atividade BNCC validada como adequada!"
+          : "Marcada para ajuste pedagógico."
+      );
+      router.refresh();
+    }
+  }
+
+  async function handleSalvarRelatoProfMobile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!alunoAtual || !profRelatoRapido.trim()) return;
+    setSalvandoProfRelato(true);
+    try {
+      const supabase = createVerticeBrowserClient();
+      const papelLbl = papelProfissionalNoAluno(alunoAtual) === "apoio" ? "Apoio" : "Responsável";
+      const { data: inserted, error } = await supabase
+        .from("registros_evolucao")
+        .insert({
+          aluno_id: alunoAtual.id,
+          autor_id: userId,
+          autor_nome: `${userName} (${papelLbl})`,
+          origem: "profissional",
+          descricao: profRelatoRapido.trim(),
+          sentimento: "positivo",
+          nivel_risco: "verde",
+          anexo_foto_url: profRelatoFotoUrl,
+          anexo_audio_url: profRelatoAudioUrl,
+        })
+        .select("id, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em, anexo_foto_url, anexo_audio_url")
+        .single();
+      if (!error) {
+        if (inserted) setRelatosLocais((prev) => [inserted, ...prev]);
+        setProfRelatoRapido("");
+        setProfRelatoFotoUrl(null);
+        setProfRelatoAudioUrl(null);
+        notify("Relato salvo no prontuário!");
+        router.refresh();
+      }
+    } finally {
+      setSalvandoProfRelato(false);
+    }
+  }
+
+  function papelProfissionalNoAluno(al: any): "responsavel" | "apoio" {
+    if (isMaster || al?.profissional_responsavel_id === userId) return "responsavel";
+    const vinc = vinculosUsuario.find((v) => v.aluno_id === al?.id);
+    if (vinc?.papel_vinculo === "profissional_responsavel") return "responsavel";
+    return "apoio";
+  }
+
+  function handleConfirmarPinSaida(pinDigitado: string) {
+    const pinEsperado = (alunoAtual?.pin_saida_pais || "2026").trim();
+    if (pinDigitado === pinEsperado) {
+      setModoAlunoTravadoPais(false);
+      setModalPinSaida(false);
+      setPinSaidaDigitado("");
+      setErroPinSaida(null);
+      setRole("pai");
+      setJogoAtivo(null);
+      notify("Voltando para o Espaço da Família!");
+    } else {
+      setErroPinSaida("PIN incorreto. Tente novamente.");
+      setPinSaidaDigitado("");
+    }
+  }
+
+  async function handleSalvarConfigSenhaAluno(e: React.FormEvent) {
+    e.preventDefault();
+    if (!alunoAtual) return;
+    setErroSenhaAluno(null);
+
+    let valorBruto = "";
+    if (novaModSenha === "figuras") {
+      if (novasFiguras.length < 4) {
+        setErroSenhaAluno("Escolha 4 figuras para formar a senha.");
+        return;
+      }
+      valorBruto = novasFiguras.join("-");
+    } else if (novaModSenha === "pin") {
+      if (novoPinAluno.length !== 4) {
+        setErroSenhaAluno("Digite exatamente 4 números para o PIN do aluno.");
+        return;
+      }
+      valorBruto = novoPinAluno;
+    } else {
+      const cleanTxt = novaSenhaTexto.trim();
+      if (cleanTxt.length < 6 || !/[a-zA-Z]/.test(cleanTxt) || !/[0-9]/.test(cleanTxt)) {
+        setErroSenhaAluno(
+          "A senha precisa ter pelo menos 6 caracteres, misturando letras e números (ex.: Lucas2026)."
+        );
+        return;
+      }
+      valorBruto = cleanTxt;
+    }
+
+    if (userTipo !== "aluno" && novoPinPais.trim().length !== 4) {
+      setErroSenhaAluno("O PIN dos pais para sair do Modo Aluno deve ter 4 números.");
+      return;
+    }
+
+    setSalvandoSenhaAluno(true);
+
+    try {
+      const supabase = createVerticeBrowserClient();
+      const segredoFormatado = formatarSegredoAluno(novaModSenha, valorBruto);
+
+      const { data: rpcData, error: rpcErr } = await supabase.rpc(
+        "definir_senha_aluno_completa",
+        {
+          p_aluno_id: alunoAtual.id,
+          p_modo_senha: novaModSenha,
+          p_segredo_formatado: segredoFormatado,
+          p_pin_saida: userTipo !== "aluno" ? novoPinPais.trim() : null,
+        }
+      );
+
+      if (rpcErr || !rpcData?.ok) {
+        setErroSenhaAluno(
+          rpcData?.erro ||
+            "Não foi possível salvar a nova senha agora. Confira os campos e tente novamente."
+        );
+        setSalvandoSenhaAluno(false);
+        return;
+      }
+
+      setAlunosLocais((prev) =>
+        prev.map((a) =>
+          a.id === alunoAtual.id
+            ? {
+                ...a,
+                modo_senha_aluno: novaModSenha,
+                pin_saida_pais:
+                  userTipo !== "aluno" && novoPinPais.trim().length === 4
+                    ? novoPinPais.trim()
+                    : a.pin_saida_pais,
+              }
+            : a
+        )
+      );
+      setModalConfigSenhaAluno(false);
+      setNovasFiguras([]);
+      setNovoPinAluno("");
+      setNovaSenhaTexto("");
+      setErroSenhaAluno(null);
+      notify("Nova senha salva com sucesso! Já vale no próximo login.");
+      router.refresh();
+    } catch {
+      setErroSenhaAluno("Erro de conexão ao salvar a senha. Tente novamente.");
+    } finally {
+      setSalvandoSenhaAluno(false);
+    }
+  }
+
+  async function handleSalvarParecerMobile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!alunoAtual || !profTituloParecer.trim() || !profTextoParecer.trim()) return;
+    setEnviandoArquivo(true);
+    try {
+      let urlAnexo: string | null = null;
+      if (profArquivoParecer) {
+        const { secureUrl, error: upErr } = await uploadVerticeDocumento(
+          "pareceres",
+          alunoAtual.id,
+          profArquivoParecer
+        );
+        if (upErr) {
+          alert("Erro ao enviar anexo: " + upErr);
+          setEnviandoArquivo(false);
+          return;
+        }
+        urlAnexo = secureUrl || null;
+      }
+
+      const supabase = createVerticeBrowserClient();
+      const { data: inserted, error } = await supabase
+        .from("relatorios_especialistas")
+        .insert({
+          aluno_id: alunoAtual.id,
+          especialista_id: null,
+          especialista_nome: userName,
+          especialidade: userEspecialidade || "Profissional Vértice",
+          titulo: profTituloParecer.trim(),
+          resumo_clinico: profTextoParecer.trim(),
+          data_relatorio: new Date().toISOString().slice(0, 10),
+          revisado_pelo_responsavel: papelProfissionalNoAluno(alunoAtual) === "responsavel",
+          url_anexo: urlAnexo,
+        })
+        .select()
+        .single();
+
+      if (error) {
+        alert("Erro ao salvar parecer: " + error.message);
+      } else {
+        await supabase.from("timeline_registros").insert({
+          aluno_id: alunoAtual.id,
+          ator_id: userId,
+          ator_nome: `${userName} (${papelProfissionalNoAluno(alunoAtual) === "apoio" ? "Apoio" : "Responsável"})`,
+          ambiente: "clinica",
+          tipo_evento: "parecer_mobile",
+          descricao: `Parecer mobile: ${profTituloParecer.trim()}`,
+        });
+        if (inserted) setRelatoriosLocais((prev) => [inserted, ...prev]);
+        setProfTituloParecer("");
+        setProfTextoParecer("");
+        setProfArquivoParecer(null);
+        notify("Parecer e anexo salvos com segurança (LGPD)!");
+        router.refresh();
+      }
+    } finally {
+      setEnviandoArquivo(false);
     }
   }
 
@@ -924,6 +1612,16 @@ export function MobileAppShell({
         }}
       />
       <input
+        ref={profPdfRef}
+        type="file"
+        accept="application/pdf,image/*"
+        className="hidden"
+        onChange={(e) => {
+          setProfArquivoParecer(e.target.files?.[0] || null);
+          e.target.value = "";
+        }}
+      />
+      <input
         ref={pdfBnccRef}
         type="file"
         accept="application/pdf,image/*"
@@ -959,11 +1657,12 @@ export function MobileAppShell({
                 <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#EAF2FB]/70">
                   1. Perfil do Aplicativo Mobile
                 </p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-4 gap-1.5">
                   {[
                     { id: "pai", label: "Pais", icon: Users },
                     { id: "professor", label: "Escola", icon: GraduationCap },
                     { id: "aluno", label: "Aluno", icon: Smile },
+                    { id: "profissional", label: "Prof.", icon: Stethoscope },
                   ].map((item) => {
                     const Icon = item.icon;
                     const active = role === item.id;
@@ -1085,7 +1784,7 @@ export function MobileAppShell({
               </div>
               <div className="flex flex-col items-center text-center">
                 <div className="vertice-pulse-soft mb-3">
-                  <VerticeLogo variant="plain" size="md" withSlogan />
+                  <VerticeLogo variant="plain" size="lg" />
                 </div>
                 <p className="mt-1 max-w-[260px] text-xs font-semibold leading-relaxed text-[#1F3F7A]">
                   Plano individualizado conectando família, escola, especialistas e o protagonismo da criança.
@@ -1144,9 +1843,17 @@ export function MobileAppShell({
                   </button>
                 ))}
               </div>
-              <p className="text-center text-[10px] font-semibold text-[#1F3F7A]/70">
-                Conectado como {userEmail} • Proteção LGPD Art. 14
-              </p>
+              <div className="space-y-2 text-center">
+                <Link
+                  href="/anamnese"
+                  className="inline-block text-[11px] font-extrabold text-[#5A94D4] hover:underline"
+                >
+                  Fazer Anamnese Inicial / Triagem Funcional →
+                </Link>
+                <p className="text-[10px] font-semibold text-[#1F3F7A]/70">
+                  Conectado como {userEmail} • Proteção LGPD Art. 14
+                </p>
+              </div>
             </div>
           )}
 
@@ -1175,12 +1882,12 @@ export function MobileAppShell({
                       VISÃO 1 — ALUNO (5 ESTRELAS + MEDALHAS + BATERIA + JOGOS)
                      ========================================================== */}
                   {role === "aluno" && (
-                    <div className="flex flex-1 flex-col overflow-hidden bg-[#EAF2FB]">
-                      {/* HEADER ACOLHEDOR: IDADE + INTERESSES (ZERO DIAGNÓSTICO) */}
+                    <div className={`flex flex-1 flex-col overflow-hidden ${temaAlunoAtivo.bgClass}`}>
+                      {/* HEADER ACOLHEDOR: TEMA SUAVE + IDADE + INTERESSES (ZERO DIAGNÓSTICO) */}
                       <header
                         className="shrink-0 px-5 pt-3 pb-4 text-white"
                         style={{
-                          background: "linear-gradient(135deg, #1F3F7A 0%, #5A94D4 100%)",
+                          background: temaAlunoAtivo.headerGrad,
                         }}
                       >
                         <div className="flex items-center justify-between">
@@ -1206,14 +1913,50 @@ export function MobileAppShell({
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => (isMaster ? setScreen("login") : handleSignOut())}
-                            title="Sair / Trocar perfil"
-                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
-                          >
-                            <LogOut className="h-4 w-4" />
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setModalTemaAluno((o) => !o)}
+                              title="Escolher tema suave e modo de tela"
+                              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+                            >
+                              <Palette className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNovaModSenha((alunoAtual?.modo_senha_aluno as ModoSenhaAluno) || "figuras");
+                                setNovoPinPais(alunoAtual?.pin_saida_pais || "2026");
+                                setModalConfigSenhaAluno(true);
+                              }}
+                              title="Minha senha (Figuras / PIN)"
+                              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+                            >
+                              <KeyRound className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (modoAlunoTravadoPais) {
+                                  setPinSaidaDigitado("");
+                                  setErroPinSaida(null);
+                                  setModalPinSaida(true);
+                                } else if (isMaster) {
+                                  setScreen("login");
+                                } else {
+                                  handleSignOut();
+                                }
+                              }}
+                              title={modoAlunoTravadoPais ? "Sair do Modo Aluno (PIN dos Pais)" : "Sair"}
+                              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+                            >
+                              {modoAlunoTravadoPais ? (
+                                <Lock className="h-4 w-4 text-[#E9A80B]" />
+                              ) : (
+                                <LogOut className="h-4 w-4" />
+                              )}
+                            </button>
+                          </div>
                         </div>
 
                         {/* Sub-card acolhedor: Ano + Idade + Interesses Favoritos */}
@@ -1266,6 +2009,68 @@ export function MobileAppShell({
 
                       {/* MIOLO DO ALUNO */}
                       <main className="vertice-scroll flex-1 space-y-4 overflow-y-auto px-4 py-4">
+                        {/* PAINEL DE PERSONALIZAÇÃO SENSORIAL (5 TEMAS SUAVES + 3 MODOS) */}
+                        {modalTemaAluno && (
+                          <section className="rounded-2xl border-2 border-[#5A94D4]/45 bg-white p-3.5 text-xs shadow-sm space-y-3">
+                            <div className="flex items-center justify-between">
+                              <p className="font-extrabold text-[#1F3F7A]">Deixe do seu jeito (Conforto Sensorial)</p>
+                              <button
+                                type="button"
+                                onClick={() => setModalTemaAluno(false)}
+                                className="cursor-pointer rounded-full p-1 text-[#1F3F7A]/60 hover:bg-[#EAF2FB]"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <div>
+                              <p className="mb-1 text-[10px] font-bold uppercase text-[#5A94D4]">Tema suave:</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {Object.entries(TEMAS_ALUNO).map(([k, t]) => (
+                                  <button
+                                    key={k}
+                                    type="button"
+                                    onClick={() => handleSalvarPersonalizacaoAluno(undefined, k)}
+                                    className={`cursor-pointer rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                                      temaAlunoKey === k
+                                        ? "bg-[#1F3F7A] text-white"
+                                        : "border border-[#5A94D4]/25 bg-[#EAF2FB]/50 text-[#1F3F7A]"
+                                    }`}
+                                  >
+                                    {t.emoji} {t.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div>
+                              <p className="mb-1 text-[10px] font-bold uppercase text-[#5A94D4]">Modo da tela:</p>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {MODOS_INTERFACE_ALUNO.map((md) => (
+                                  <button
+                                    key={md.id}
+                                    type="button"
+                                    onClick={() => handleSalvarPersonalizacaoAluno(md.id, undefined)}
+                                    className={`cursor-pointer rounded-xl p-2 text-center text-[10px] font-extrabold transition ${
+                                      modoInterfaceAtivo === md.id
+                                        ? "bg-[#1F3F7A] text-white"
+                                        : "border border-[#5A94D4]/25 bg-[#EAF2FB]/40 text-[#1F3F7A]"
+                                    }`}
+                                  >
+                                    {md.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </section>
+                        )}
+
+                        {alunoTab === "caa" && alunoAtual && (
+                          <PranchaCaa
+                            alunoId={alunoAtual.id}
+                            alunoNome={primeiroNomeAluno}
+                            onAvisoRegistrado={(msg) => notify(msg)}
+                          />
+                        )}
+
                         {alunoTab === "missoes" && (
                           <>
                             {/* BARRINHA COM OS 3 BOTÕES DA BATERIA */}
@@ -1311,11 +2116,26 @@ export function MobileAppShell({
                               )}
                             </section>
 
-                            {/* CONVITE DO AJUDANTE */}
+                            {/* CONVITE DO AJUDANTE (COM BOTÃO DE LEITURA EM VOZ ALTA PT-BR) */}
                             <section className="rounded-2xl border border-[#A99BE8]/60 bg-white p-4 shadow-2xs">
-                              <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1F3F7A]">
-                                <Sparkles className="h-4 w-4 text-[#E9A80B]" />
-                                <span>Convite do seu Ajudante Vértice</span>
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1F3F7A]">
+                                  <Sparkles className="h-4 w-4 text-[#E9A80B]" />
+                                  <span>Convite do seu Ajudante Vértice</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    falarTextoPtBr(
+                                      `Oi, ${primeiroNomeAluno}! Que tal 5 minutinhos de brincadeira de ${(alunoAtual?.forcas_hiperfocos && alunoAtual.forcas_hiperfocos[0]) || "descobertas"}? Sem barulho alto e sem pressa!`
+                                    )
+                                  }
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#EAF2FB] px-2 py-1 text-[10px] font-extrabold text-[#1F3F7A] hover:bg-[#5A94D4] hover:text-white"
+                                  title="Ouvir em voz alta"
+                                >
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                  Ouvir
+                                </button>
                               </div>
                               <p className="mt-1.5 text-xs leading-relaxed text-[#1F3F7A]/85">
                                 Oi, {primeiroNomeAluno}! Que tal 5 minutinhos de brincadeira de{" "}
@@ -1375,9 +2195,23 @@ export function MobileAppShell({
                                         </div>
                                       </div>
 
-                                      <h4 className="mt-2 text-base font-extrabold text-[#1F3F7A]">
-                                        {m.titulo_personalizado}
-                                      </h4>
+                                      <div className="mt-2 flex items-start justify-between gap-2">
+                                        <h4 className="text-base font-extrabold text-[#1F3F7A]">
+                                          {m.titulo_personalizado}
+                                        </h4>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            falarTextoPtBr(
+                                              `${m.titulo_personalizado}. ${m.descricao_cognitiva || "Vamos começar no seu ritmo!"}`
+                                            )
+                                          }
+                                          className="shrink-0 cursor-pointer rounded-lg bg-[#EAF2FB] p-1.5 text-[#5A94D4] hover:bg-[#1F3F7A] hover:text-white"
+                                          title="Ouvir missão"
+                                        >
+                                          <Volume2 className="h-3.5 w-3.5" />
+                                        </button>
+                                      </div>
                                       {m.descricao_cognitiva && (
                                         <p className="mt-1 text-xs text-[#1F3F7A]/75">{m.descricao_cognitiva}</p>
                                       )}
@@ -1404,6 +2238,42 @@ export function MobileAppShell({
 
                         {alunoTab === "jogos" && (
                           <div className="space-y-4">
+                            <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#5A94D4]/25 bg-white p-1 text-xs shadow-2xs">
+                              <button
+                                type="button"
+                                onClick={() => setAlunoJogosSubTab("jogos")}
+                                className={`cursor-pointer rounded-xl py-2 font-extrabold transition ${
+                                  alunoJogosSubTab === "jogos"
+                                    ? "bg-[#1F3F7A] text-white"
+                                    : "text-[#1F3F7A]/70 hover:bg-[#EAF2FB]"
+                                }`}
+                              >
+                                🎮 Jogos Livres
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setAlunoJogosSubTab("historias")}
+                                className={`cursor-pointer rounded-xl py-2 font-extrabold transition ${
+                                  alunoJogosSubTab === "historias"
+                                    ? "bg-[#1F3F7A] text-white"
+                                    : "text-[#1F3F7A]/70 hover:bg-[#EAF2FB]"
+                                }`}
+                              >
+                                📖 Histórias Calmas
+                              </button>
+                            </div>
+
+                            {alunoJogosSubTab === "historias" ? (
+                              <TrilhasMicrolicoes
+                                role="aluno"
+                                userId={userId}
+                                aluno={alunoAtual}
+                                microlicoes={microlicoes}
+                                interacoesIniciais={microlicoesInteracoes}
+                                onNotify={notify}
+                              />
+                            ) : (
+                            <>
                             <section className="rounded-2xl border border-[#A99BE8]/60 bg-white p-4 shadow-2xs">
                               <div className="flex items-center gap-2">
                                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EAF2FB] text-[#5A94D4]">
@@ -1528,11 +2398,13 @@ export function MobileAppShell({
                                 </div>
                               ))}
                             </section>
+                            </>
+                            )}
                           </div>
                         )}
 
                         {alunoTab === "ia" && (
-                          <div className="space-y-3">
+                          <div className="flex h-full min-h-0 flex-col gap-2"><div className="vertice-scroll flex-1 min-h-0 space-y-2.5 overflow-y-auto pr-0.5">
                             <div className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 shadow-2xs">
                               <p className="text-xs font-extrabold text-[#1F3F7A]">Conversar com seu Ajudante Vértice</p>
                               <div className="mt-2.5 flex flex-col gap-1.5">
@@ -1548,16 +2420,106 @@ export function MobileAppShell({
                                 ))}
                               </div>
                             </div>
+                            {carregandoHistorico && chatHistory.length === 0 && (
+                              <p className="py-2 text-center text-[11px] font-semibold text-[#5A94D4]">
+                                Carregando conversa anterior...
+                              </p>
+                            )}
+                            {chatHistory.length > 0 && (
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={limparConversaIa}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[10px] font-bold text-[#1F3F7A]/70 hover:text-[#1F3F7A]"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Nova conversa
+                                </button>
+                              </div>
+                            )}
                             {chatHistory.map((item, idx) => (
                               <div
                                 key={idx}
                                 className={`rounded-2xl p-3.5 text-xs leading-relaxed ${
-                                  item.from === "user"
-                                    ? "ml-6 bg-[#1F3F7A] font-semibold text-white"
+                                  item.from === "user" ? "ml-6 bg-[#1F3F7A] font-semibold text-white" : (role as string) !== "profissional" ? "mr-4 border border-[#5A94D4]/25 bg-white text-[#1F3F7A]" : item.riskLevel === "vermelho"
+                                    ? "mr-2 border-2 border-red-400 bg-red-50 text-[#1F3F7A]"
+                                    : item.riskLevel === "laranja"
+                                    ? "mr-2 border-2 border-orange-300 bg-orange-50/80 text-[#1F3F7A]"
+                                    : item.riskLevel === "amarelo"
+                                    ? "mr-2 border border-amber-300 bg-amber-50/70 text-[#1F3F7A]"
                                     : "mr-4 border border-[#5A94D4]/25 bg-white text-[#1F3F7A]"
                                 }`}
                               >
-                                {item.text}
+                                {(role as string) === "profissional" && item.from === "ia" && item.riskLevel && item.riskLevel !== "verde" && (
+                                  <span
+                                    className={`mb-1.5 inline-block rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${
+                                      item.riskLevel === "vermelho"
+                                        ? "bg-red-600 text-white"
+                                        : item.riskLevel === "laranja"
+                                        ? "bg-orange-500 text-white"
+                                        : "bg-amber-400 text-[#1F3F7A]"
+                                    }`}
+                                  >
+                                    {item.riskLevel === "vermelho"
+                                      ? "Alerta Prioritário • Proteção"
+                                      : item.riskLevel === "laranja"
+                                      ? "Atenção • Baseado em Evidência"
+                                      : "Alinhar com a Profissional"}
+                                  </span>
+                                )}
+                                {item.from === "user" ? (
+                                  item.text
+                                ) : item.text ? (
+                                  <div>
+                                    <VerticeMarkdown content={item.text} />
+                                    {(role as string) === "aluno" ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => falarTextoPtBr(item.text)}
+                                        className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#EAF2FB] px-2 py-1 text-[10px] font-extrabold text-[#1F3F7A]"
+                                      >
+                                        <Volume2 className="h-3 w-3 text-[#5A94D4]" />
+                                        Ouvir resposta
+                                      </button>
+                                    ) : (
+                                      !loadingIa && (
+                                        <div className="mt-2 flex items-center gap-1.5 border-t border-[#EAF2FB] pt-2">
+                                          <span className="text-[9px] font-bold text-[#1F3F7A]/55">
+                                            Funcionou?
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleFeedbackIa(idx, "funcionou")}
+                                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                              feedbacksDados[idx] === "funcionou"
+                                                ? "bg-emerald-600 text-white"
+                                                : "bg-[#EAF2FB] text-[#1F3F7A] hover:bg-emerald-100"
+                                            }`}
+                                          >
+                                            <ThumbsUp className="h-2.5 w-2.5" />
+                                            Sim
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleFeedbackIa(idx, "nao_funcionou")}
+                                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                              feedbacksDados[idx] === "nao_funcionou"
+                                                ? "bg-amber-500 text-white"
+                                                : "bg-[#EAF2FB] text-[#1F3F7A] hover:bg-amber-100"
+                                            }`}
+                                          >
+                                            <ThumbsDown className="h-2.5 w-2.5" />
+                                            Não
+                                          </button>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5A94D4]">
+                                    Escrevendo resposta...
+                                  </span>
+                                )}
                               </div>
                             ))}
                             {erroIa && (
@@ -1570,12 +2532,12 @@ export function MobileAppShell({
                                 }}
                               />
                             )}
-                            <form
+                            <div ref={chatEndRef} /></div><form
                               onSubmit={(e) => {
                                 e.preventDefault();
                                 enviarPerguntaIa(chatMsg);
                               }}
-                              className="flex gap-2"
+                              className="flex shrink-0 gap-2 pt-2"
                             >
                               <input
                                 value={chatMsg}
@@ -1595,12 +2557,13 @@ export function MobileAppShell({
                         )}
                       </main>
 
-                      {/* BARRA INFERIOR ALUNO: MISSÕES | JOGOS | AJUDANTE IA */}
-                      <nav className="grid h-16 shrink-0 grid-cols-3 border-t border-[#5A94D4]/20 bg-white px-2">
+                      {/* BARRA INFERIOR ALUNO: MISSÕES | CAA | JOGOS | AJUDANTE IA */}
+                      <nav className="grid h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1">
                         {[
                           { id: "missoes", label: "Missões", icon: Star },
+                          { id: "caa", label: "Falar CAA", icon: MessageSquareHeart },
                           { id: "jogos", label: "Jogos", icon: Gamepad2 },
-                          { id: "ia", label: "Ajudante IA", icon: Sparkles },
+                          { id: "ia", label: "Ajudante", icon: Sparkles },
                         ].map((tab) => {
                           const Icon = tab.icon;
                           const active = alunoTab === tab.id;
@@ -1870,6 +2833,13 @@ export function MobileAppShell({
                                           IA
                                         </button>
                                       </div>
+                                      <Link
+                                        href={`/anamnese?modo=professor&aluno=${encodeURIComponent(al.id)}&nome=${encodeURIComponent(al.nome)}&origem=professor`}
+                                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#5A94D4]/40 bg-white py-2 text-[11px] font-extrabold text-[#1F3F7A] transition hover:bg-[#EAF2FB]"
+                                      >
+                                        <ClipboardList className="h-3.5 w-3.5 text-[#5A94D4]" />
+                                        Responder Triagem Escolar (5 perguntas)
+                                      </Link>
                                     </div>
                                   )}
                                 </div>
@@ -2003,9 +2973,21 @@ export function MobileAppShell({
                           </div>
                         )}
 
+                        {/* ABA TRILHAS ESCOLA: MICRO-LIÇÕES DUA, SINAIS & LIVROS */}
+                        {escolaTab === "trilhas" && (
+                          <TrilhasMicrolicoes
+                            role="professor"
+                            userId={userId}
+                            aluno={alunoAtual}
+                            microlicoes={microlicoes}
+                            interacoesIniciais={microlicoesInteracoes}
+                            onNotify={notify}
+                          />
+                        )}
+
                         {/* ABA 3 ESCOLA: APOIO IA DUA */}
                         {escolaTab === "ia" && (
-                          <div className="space-y-3">
+                          <div className="flex h-full min-h-0 flex-col gap-2"><div className="vertice-scroll flex-1 min-h-0 space-y-2.5 overflow-y-auto pr-0.5">
                             <div className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 shadow-2xs">
                               <p className="text-xs font-extrabold text-[#1F3F7A]">
                                 Apoio Pedagógico DUA — {primeiroNomeAluno}
@@ -2023,16 +3005,106 @@ export function MobileAppShell({
                                 ))}
                               </div>
                             </div>
+                            {carregandoHistorico && chatHistory.length === 0 && (
+                              <p className="py-2 text-center text-[11px] font-semibold text-[#5A94D4]">
+                                Carregando conversa anterior...
+                              </p>
+                            )}
+                            {chatHistory.length > 0 && (
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={limparConversaIa}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[10px] font-bold text-[#1F3F7A]/70 hover:text-[#1F3F7A]"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Nova conversa
+                                </button>
+                              </div>
+                            )}
                             {chatHistory.map((item, idx) => (
                               <div
                                 key={idx}
                                 className={`rounded-2xl p-3.5 text-xs leading-relaxed ${
-                                  item.from === "user"
-                                    ? "ml-6 bg-[#1F3F7A] font-semibold text-white"
+                                  item.from === "user" ? "ml-6 bg-[#1F3F7A] font-semibold text-white" : (role as string) !== "profissional" ? "mr-4 border border-[#5A94D4]/25 bg-white text-[#1F3F7A]" : item.riskLevel === "vermelho"
+                                    ? "mr-2 border-2 border-red-400 bg-red-50 text-[#1F3F7A]"
+                                    : item.riskLevel === "laranja"
+                                    ? "mr-2 border-2 border-orange-300 bg-orange-50/80 text-[#1F3F7A]"
+                                    : item.riskLevel === "amarelo"
+                                    ? "mr-2 border border-amber-300 bg-amber-50/70 text-[#1F3F7A]"
                                     : "mr-4 border border-[#5A94D4]/25 bg-white text-[#1F3F7A]"
                                 }`}
                               >
-                                {item.text}
+                                {(role as string) === "profissional" && item.from === "ia" && item.riskLevel && item.riskLevel !== "verde" && (
+                                  <span
+                                    className={`mb-1.5 inline-block rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${
+                                      item.riskLevel === "vermelho"
+                                        ? "bg-red-600 text-white"
+                                        : item.riskLevel === "laranja"
+                                        ? "bg-orange-500 text-white"
+                                        : "bg-amber-400 text-[#1F3F7A]"
+                                    }`}
+                                  >
+                                    {item.riskLevel === "vermelho"
+                                      ? "Alerta Prioritário • Proteção"
+                                      : item.riskLevel === "laranja"
+                                      ? "Atenção • Baseado em Evidência"
+                                      : "Alinhar com a Profissional"}
+                                  </span>
+                                )}
+                                {item.from === "user" ? (
+                                  item.text
+                                ) : item.text ? (
+                                  <div>
+                                    <VerticeMarkdown content={item.text} />
+                                    {(role as string) === "aluno" ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => falarTextoPtBr(item.text)}
+                                        className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#EAF2FB] px-2 py-1 text-[10px] font-extrabold text-[#1F3F7A]"
+                                      >
+                                        <Volume2 className="h-3 w-3 text-[#5A94D4]" />
+                                        Ouvir resposta
+                                      </button>
+                                    ) : (
+                                      !loadingIa && (
+                                        <div className="mt-2 flex items-center gap-1.5 border-t border-[#EAF2FB] pt-2">
+                                          <span className="text-[9px] font-bold text-[#1F3F7A]/55">
+                                            Funcionou?
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleFeedbackIa(idx, "funcionou")}
+                                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                              feedbacksDados[idx] === "funcionou"
+                                                ? "bg-emerald-600 text-white"
+                                                : "bg-[#EAF2FB] text-[#1F3F7A] hover:bg-emerald-100"
+                                            }`}
+                                          >
+                                            <ThumbsUp className="h-2.5 w-2.5" />
+                                            Sim
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleFeedbackIa(idx, "nao_funcionou")}
+                                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                              feedbacksDados[idx] === "nao_funcionou"
+                                                ? "bg-amber-500 text-white"
+                                                : "bg-[#EAF2FB] text-[#1F3F7A] hover:bg-amber-100"
+                                            }`}
+                                          >
+                                            <ThumbsDown className="h-2.5 w-2.5" />
+                                            Não
+                                          </button>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5A94D4]">
+                                    Escrevendo resposta...
+                                  </span>
+                                )}
                               </div>
                             ))}
                             {erroIa && (
@@ -2045,12 +3117,12 @@ export function MobileAppShell({
                                 }}
                               />
                             )}
-                            <form
+                            <div ref={chatEndRef} /></div><form
                               onSubmit={(e) => {
                                 e.preventDefault();
                                 enviarPerguntaIa(chatMsg);
                               }}
-                              className="flex gap-2"
+                              className="flex shrink-0 gap-2 pt-2"
                             >
                               <input
                                 value={chatMsg}
@@ -2097,6 +3169,13 @@ export function MobileAppShell({
                                 onChange={(e) => setEscolaRelatoTexto(e.target.value)}
                                 placeholder="Ex.: Barulho alto na troca de aula; oferecemos pausa no canto calmo e conseguiu retornar em 10 minutos."
                                 className="w-full rounded-2xl border border-[#5A94D4]/35 p-3 text-xs text-[#1F3F7A] outline-none focus:border-[#1F3F7A]"
+                              />
+                              <AnexoMidiaRelato
+                                alunoId={escolaSheetRelato.aluno.id}
+                                fotoUrl={escolaFotoUrl}
+                                audioUrl={escolaAudioUrl}
+                                onChangeFoto={setEscolaFotoUrl}
+                                onChangeAudio={setEscolaAudioUrl}
                               />
                               <div className="flex gap-2">
                                 <button
@@ -2224,10 +3303,10 @@ export function MobileAppShell({
                                           key={mt.id}
                                           className="rounded-xl bg-[#EAF2FB]/60 px-3 py-2 text-[11px] text-[#1F3F7A]"
                                         >
-                                          <p className="font-extrabold">{mt.titulo}</p>
+                                          <p className="font-extrabold">{mt.habilidade || mt.titulo}</p>
                                           {mt.descricao && (
                                             <p className="mt-0.5 text-[10px] text-[#1F3F7A]/75">
-                                              {mt.descricao}
+                                              {mt.atividade_nome || mt.descricao}
                                             </p>
                                           )}
                                         </div>
@@ -2274,11 +3353,12 @@ export function MobileAppShell({
                         );
                       })()}
 
-                      {/* BARRA INFERIOR ESCOLA: MEUS ALUNOS | BNCC & PROVAS | APOIO IA */}
-                      <nav className="grid h-16 shrink-0 grid-cols-3 border-t border-[#5A94D4]/20 bg-white px-2">
+                      {/* BARRA INFERIOR ESCOLA: ALUNOS | BNCC | TRILHAS | APOIO IA */}
+                      <nav className="grid h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1">
                         {[
-                          { id: "alunos", label: "Meus Alunos", icon: Users },
-                          { id: "bncc", label: "BNCC & PDFs", icon: BookOpen },
+                          { id: "alunos", label: "Alunos", icon: Users },
+                          { id: "bncc", label: "BNCC", icon: BookOpen },
+                          { id: "trilhas", label: "Trilhas", icon: BookMarked },
                           { id: "ia", label: "Apoio IA", icon: Sparkles },
                         ].map((tab) => {
                           const Icon = tab.icon;
@@ -2427,6 +3507,72 @@ export function MobileAppShell({
                            ==================================================== */}
                         {paiTab === "hoje" && (
                           <>
+                            {!alunoAtual && (
+                              <div className="space-y-3 rounded-2xl border-2 border-[#5A94D4]/35 bg-white p-5 text-center text-xs shadow-xs">
+                                <p className="text-sm font-extrabold text-[#1F3F7A]">
+                                  Cadastre sua criança para começar!
+                                </p>
+                                <p className="text-[11px] text-[#1F3F7A]/75">
+                                  Preencha a ficha rápida, responda a Anamnese da Família e faça o check-in lúdico com ela.
+                                </p>
+                                <Link
+                                  href="/cadastrar-crianca"
+                                  className="flex h-11 w-full items-center justify-center rounded-xl bg-[#1F3F7A] text-xs font-extrabold text-white"
+                                >
+                                  + Cadastrar minha criança (Ficha + Anamnese)
+                                </Link>
+                                <Link
+                                  href="/convite"
+                                  className="flex h-10 w-full items-center justify-center rounded-xl border border-dashed border-[#5A94D4]/50 bg-[#EAF2FB]/40 text-xs font-bold text-[#1F3F7A]"
+                                >
+                                  Resgatar código de convite
+                                </Link>
+                              </div>
+                            )}
+
+                            {/* Atalho Modo Aluno (com trava de saída PIN) + Convite */}
+                            {alunoAtual && (
+                              <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#5A94D4]/30 bg-white px-3.5 py-2.5 text-xs shadow-2xs">
+                                <div className="min-w-0">
+                                  <p className="truncate font-extrabold text-[#1F3F7A]">
+                                    Entregar celular para {primeiroNomeAluno}?
+                                  </p>
+                                  <p className="text-[10px] text-[#1F3F7A]/70">
+                                    Abre no Modo Aluno com trava de PIN para sair.
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    title="Configurar senha do aluno e PIN dos pais"
+                                    onClick={() => {
+                                      setNovaModSenha((alunoAtual?.modo_senha_aluno as ModoSenhaAluno) || "figuras");
+                                      setNovoPinPais(alunoAtual?.pin_saida_pais || "2026");
+                                      setErroSenhaAluno(null);
+                                      setModalConfigSenhaAluno(true);
+                                    }}
+                                    className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#5A94D4]/35 bg-[#EAF2FB] text-[#1F3F7A] hover:bg-white"
+                                  >
+                                    <KeyRound className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setModoAlunoTravadoPais(true);
+                                      setRole("aluno");
+                                      setAlunoTab("missoes");
+                                      setJogoAtivo(null);
+                                      notify(`Modo Aluno ativado! PIN para sair: ${alunoAtual.pin_saida_pais || "2026"}`);
+                                    }}
+                                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-[#5A94D4] px-3 py-2 text-[10px] font-extrabold text-white shadow-2xs"
+                                  >
+                                    <Smile className="h-3.5 w-3.5" />
+                                    Modo Aluno
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
                             {/* Cartão rápido do filho selecionado + botão Foto (quando há irmãos) */}
                             {irmaosDaFamilia.length > 1 && alunoAtual && (
                               <div className="flex items-center justify-between rounded-2xl border border-[#5A94D4]/25 bg-white px-3.5 py-2.5 text-xs shadow-2xs">
@@ -2451,6 +3597,15 @@ export function MobileAppShell({
                               </div>
                             )}
 
+                            {alunoAtual && (
+                              <CodigoVinculoFamilia
+                                alunoId={alunoAtual.id}
+                                alunoNome={primeiroNomeAluno}
+                                profissionalAtualId={alunoAtual.profissional_responsavel_id}
+                                onNotify={notify}
+                              />
+                            )}
+
                             {/* METAS EM FAMÍLIA (DEFINIDAS PELA PROFISSIONAL — CARDS COMPACTOS E EXPANSÍVEIS) */}
                             <section className="rounded-2xl border border-[#A99BE8]/65 bg-white p-4 shadow-2xs">
                               <div className="flex items-center justify-between gap-2">
@@ -2461,7 +3616,7 @@ export function MobileAppShell({
                                   </h3>
                                 </div>
                                 <span className="rounded-full bg-[#EAF2FB] px-2 py-0.5 text-[9px] font-extrabold text-[#5A94D4]">
-                                  Plano Clínico
+                                  Plano Individual
                                 </span>
                               </div>
                               <p className="mt-0.5 text-[11px] text-[#1F3F7A]/70">
@@ -2568,10 +3723,10 @@ export function MobileAppShell({
                                       key={m.id}
                                       className="rounded-xl border border-[#5A94D4]/20 bg-[#EAF2FB]/60 p-3 text-xs"
                                     >
-                                      <p className="font-extrabold text-[#1F3F7A]">{m.titulo}</p>
+                                      <p className="font-extrabold text-[#1F3F7A]">{m.habilidade || m.titulo}</p>
                                       {m.descricao && (
                                         <p className="mt-0.5 text-[11px] text-[#1F3F7A]/80">
-                                          {m.descricao}
+                                          {m.atividade_nome || m.descricao}
                                         </p>
                                       )}
                                     </div>
@@ -2579,6 +3734,76 @@ export function MobileAppShell({
                                 )}
                               </div>
                             </section>
+
+                            {/* ROTINAS OPCIONAIS DA CASA (SUGERIDAS NO PEI — PAIS LIGAM/DESLIGAM SEM CULPA) */}
+                            {(() => {
+                              const rotinasAl = rotinasLocais.filter((r) => r.aluno_id === alunoAtual?.id);
+                              if (rotinasAl.length === 0) return null;
+                              return (
+                                <section className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 shadow-2xs">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#5A94D4]">
+                                      Rotinas da Casa (Opcional)
+                                    </h3>
+                                    <span className="rounded-full bg-[#EAF2FB] px-2 py-0.5 text-[9px] font-bold text-[#1F3F7A]">
+                                      No seu ritmo
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 text-[10px] text-[#1F3F7A]/70">
+                                    Sugestões leves para o dia a dia. Você pode pausar qualquer item sem culpa!
+                                  </p>
+                                  <div className="mt-2.5 space-y-2">
+                                    {rotinasAl.map((rot) => (
+                                      <div
+                                        key={rot.id}
+                                        className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 text-xs ${
+                                          rot.ativa
+                                            ? "border-[#5A94D4]/25 bg-[#EAF2FB]/45"
+                                            : "border-slate-200 bg-slate-50 opacity-65"
+                                        }`}
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="font-extrabold text-[#1F3F7A]">{rot.titulo}</p>
+                                          <p className="text-[10px] text-[#1F3F7A]/70">
+                                            {rot.periodo_dia}
+                                            {rot.horario_sugerido ? ` • ${rot.horario_sugerido}` : ""}
+                                          </p>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleRotinaOpcional(rot)}
+                                          className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[10px] font-extrabold ${
+                                            rot.ativa
+                                              ? "bg-[#1F3F7A] text-white"
+                                              : "border border-[#5A94D4]/30 bg-white text-[#1F3F7A]"
+                                          }`}
+                                        >
+                                          {rot.ativa ? "Ativa" : "Pausada"}
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </section>
+                              );
+                            })()}
+
+                            {alunoAtual && (
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <Link
+                                  href={`/anamnese?modo=pais&aluno=${encodeURIComponent(alunoAtual.id)}&nome=${encodeURIComponent(alunoAtual.nome)}&fluxo=familia&origem=pai`}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-[#5A94D4]/35 bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#1F3F7A] hover:bg-[#EAF2FB]"
+                                >
+                                  <ClipboardList className="h-3.5 w-3.5 text-[#5A94D4]" />
+                                  Responder Anamnese
+                                </Link>
+                                <Link
+                                  href="/cadastrar-crianca"
+                                  className="inline-flex items-center gap-1 rounded-xl border border-[#5A94D4]/35 bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#1F3F7A] hover:bg-[#EAF2FB]"
+                                >
+                                  + Cadastrar outro(a) filho(a)
+                                </Link>
+                              </div>
+                            )}
 
                             {/* Atalho discreto para registrar passeio/dia */}
                             <button
@@ -2594,7 +3819,7 @@ export function MobileAppShell({
                                   Fizeram um passeio ou atividade juntos?
                                 </p>
                                 <p className="text-[11px] text-[#1F3F7A]/75">
-                                  Registre na aba <strong>Registros</strong> para ciência da profissional.
+                                  Registre na aba <strong>Linha do Tempo</strong> para ciência da profissional.
                                 </p>
                               </div>
                               <span className="shrink-0 rounded-xl bg-[#EAF2FB] px-2.5 py-1.5 text-[10px] font-extrabold text-[#1F3F7A]">
@@ -2676,12 +3901,21 @@ export function MobileAppShell({
                                   placeholder="Ex.: Chegou cansado da escola, fizemos 20 min de pausa silenciosa e depois brincou super bem..."
                                   className="w-full rounded-2xl border border-[#5A94D4]/35 p-3 text-xs text-[#1F3F7A] outline-none focus:border-[#1F3F7A]"
                                 />
+                                {alunoAtual && (
+                                  <AnexoMidiaRelato
+                                    alunoId={alunoAtual.id}
+                                    fotoUrl={relatoFotoUrl}
+                                    audioUrl={relatoAudioUrl}
+                                    onChangeFoto={setRelatoFotoUrl}
+                                    onChangeAudio={setRelatoAudioUrl}
+                                  />
+                                )}
                                 <button
                                   type="submit"
                                   disabled={salvandoRelato}
                                   className="w-full cursor-pointer rounded-2xl bg-[#1F3F7A] py-3 text-xs font-extrabold text-white"
                                 >
-                                  {salvandoRelato ? "Enviando..." : "Enviar Relato para Clínica"}
+                                  {salvandoRelato ? "Enviando..." : "Enviar Relato para a Profissional"}
                                 </button>
                               </form>
                             ) : (
@@ -2741,6 +3975,15 @@ export function MobileAppShell({
                                   placeholder="Como foi a reação, o que funcionou bem ou o que precisou de apoio?"
                                   className="w-full rounded-xl border border-[#5A94D4]/35 p-3 text-xs text-[#1F3F7A] outline-none focus:border-[#1F3F7A]"
                                 />
+                                {alunoAtual && (
+                                  <AnexoMidiaRelato
+                                    alunoId={alunoAtual.id}
+                                    fotoUrl={passeioFotoUrl}
+                                    audioUrl={passeioAudioUrl}
+                                    onChangeFoto={setPasseioFotoUrl}
+                                    onChangeAudio={setPasseioAudioUrl}
+                                  />
+                                )}
 
                                 {irmaosDaFamilia.length > 1 && (
                                   <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[#EAF2FB]/70 px-3 py-2 text-[11px] font-bold text-[#1F3F7A]">
@@ -2774,7 +4017,7 @@ export function MobileAppShell({
                             {/* HISTÓRICO DE REGISTROS (MOVIDO DA TELA INICIAL PARA CÁ!) */}
                             <section className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 shadow-2xs">
                               <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#5A94D4]">
-                                Histórico de Registros — {primeiroNomeAluno} ({relatosDoAluno.length})
+                                Linha do Tempo — {primeiroNomeAluno} ({relatosDoAluno.length})
                               </h3>
                               <div className="mt-2.5 space-y-2">
                                 {relatosDoAluno.length === 0 ? (
@@ -2800,6 +4043,27 @@ export function MobileAppShell({
                                       <p className="mt-1 text-[11px] leading-snug text-[#1F3F7A]/85">
                                         {r.descricao}
                                       </p>
+                                      {(r.anexo_foto_url || r.anexo_audio_url) && (
+                                        <div className="mt-2 space-y-1.5">
+                                          {r.anexo_foto_url && (
+                                            <a
+                                              href={r.anexo_foto_url}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="block"
+                                            >
+                                              <img
+                                                src={r.anexo_foto_url}
+                                                alt="Anexo do relato"
+                                                className="max-h-36 rounded-xl border border-[#5A94D4]/25 object-cover"
+                                              />
+                                            </a>
+                                          )}
+                                          {r.anexo_audio_url && (
+                                            <audio controls src={r.anexo_audio_url} className="h-8 w-full" />
+                                          )}
+                                        </div>
+                                      )}
                                     </div>
                                   ))
                                 )}
@@ -2809,10 +4073,24 @@ export function MobileAppShell({
                         )}
 
                         {/* ====================================================
+                            ABA TRILHAS PAIS: MICRO-LIÇÕES, SINAIS & LIVROS
+                           ==================================================== */}
+                        {paiTab === "trilhas" && (
+                          <TrilhasMicrolicoes
+                            role="pai"
+                            userId={userId}
+                            aluno={alunoAtual}
+                            microlicoes={microlicoes}
+                            interacoesIniciais={microlicoesInteracoes}
+                            onNotify={notify}
+                          />
+                        )}
+
+                        {/* ====================================================
                             ABA 3 PAIS: APOIO IA
                            ==================================================== */}
                         {paiTab === "ia" && (
-                          <div className="space-y-3">
+                          <div className="flex h-full min-h-0 flex-col gap-2"><div className="vertice-scroll flex-1 min-h-0 space-y-2.5 overflow-y-auto pr-0.5">
                             <div className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 shadow-2xs">
                               <p className="text-xs font-extrabold text-[#1F3F7A]">
                                 Orientação IA para {familiaAtualNome} ({primeiroNomeAluno})
@@ -2830,16 +4108,106 @@ export function MobileAppShell({
                                 ))}
                               </div>
                             </div>
+                            {carregandoHistorico && chatHistory.length === 0 && (
+                              <p className="py-2 text-center text-[11px] font-semibold text-[#5A94D4]">
+                                Carregando conversa anterior...
+                              </p>
+                            )}
+                            {chatHistory.length > 0 && (
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={limparConversaIa}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[10px] font-bold text-[#1F3F7A]/70 hover:text-[#1F3F7A]"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Nova conversa
+                                </button>
+                              </div>
+                            )}
                             {chatHistory.map((item, idx) => (
                               <div
                                 key={idx}
                                 className={`rounded-2xl p-3.5 text-xs leading-relaxed ${
-                                  item.from === "user"
-                                    ? "ml-6 bg-[#1F3F7A] font-semibold text-white"
+                                  item.from === "user" ? "ml-6 bg-[#1F3F7A] font-semibold text-white" : (role as string) !== "profissional" ? "mr-4 border border-[#5A94D4]/25 bg-white text-[#1F3F7A]" : item.riskLevel === "vermelho"
+                                    ? "mr-2 border-2 border-red-400 bg-red-50 text-[#1F3F7A]"
+                                    : item.riskLevel === "laranja"
+                                    ? "mr-2 border-2 border-orange-300 bg-orange-50/80 text-[#1F3F7A]"
+                                    : item.riskLevel === "amarelo"
+                                    ? "mr-2 border border-amber-300 bg-amber-50/70 text-[#1F3F7A]"
                                     : "mr-4 border border-[#5A94D4]/25 bg-white text-[#1F3F7A]"
                                 }`}
                               >
-                                {item.text}
+                                {(role as string) === "profissional" && item.from === "ia" && item.riskLevel && item.riskLevel !== "verde" && (
+                                  <span
+                                    className={`mb-1.5 inline-block rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${
+                                      item.riskLevel === "vermelho"
+                                        ? "bg-red-600 text-white"
+                                        : item.riskLevel === "laranja"
+                                        ? "bg-orange-500 text-white"
+                                        : "bg-amber-400 text-[#1F3F7A]"
+                                    }`}
+                                  >
+                                    {item.riskLevel === "vermelho"
+                                      ? "Alerta Prioritário • Proteção"
+                                      : item.riskLevel === "laranja"
+                                      ? "Atenção • Baseado em Evidência"
+                                      : "Alinhar com a Profissional"}
+                                  </span>
+                                )}
+                                {item.from === "user" ? (
+                                  item.text
+                                ) : item.text ? (
+                                  <div>
+                                    <VerticeMarkdown content={item.text} />
+                                    {(role as string) === "aluno" ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => falarTextoPtBr(item.text)}
+                                        className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#EAF2FB] px-2 py-1 text-[10px] font-extrabold text-[#1F3F7A]"
+                                      >
+                                        <Volume2 className="h-3 w-3 text-[#5A94D4]" />
+                                        Ouvir resposta
+                                      </button>
+                                    ) : (
+                                      !loadingIa && (
+                                        <div className="mt-2 flex items-center gap-1.5 border-t border-[#EAF2FB] pt-2">
+                                          <span className="text-[9px] font-bold text-[#1F3F7A]/55">
+                                            Funcionou?
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleFeedbackIa(idx, "funcionou")}
+                                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                              feedbacksDados[idx] === "funcionou"
+                                                ? "bg-emerald-600 text-white"
+                                                : "bg-[#EAF2FB] text-[#1F3F7A] hover:bg-emerald-100"
+                                            }`}
+                                          >
+                                            <ThumbsUp className="h-2.5 w-2.5" />
+                                            Sim
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleFeedbackIa(idx, "nao_funcionou")}
+                                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                              feedbacksDados[idx] === "nao_funcionou"
+                                                ? "bg-amber-500 text-white"
+                                                : "bg-[#EAF2FB] text-[#1F3F7A] hover:bg-amber-100"
+                                            }`}
+                                          >
+                                            <ThumbsDown className="h-2.5 w-2.5" />
+                                            Não
+                                          </button>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5A94D4]">
+                                    Escrevendo resposta...
+                                  </span>
+                                )}
                               </div>
                             ))}
                             {erroIa && (
@@ -2852,12 +4220,12 @@ export function MobileAppShell({
                                 }}
                               />
                             )}
-                            <form
+                            <div ref={chatEndRef} /></div><form
                               onSubmit={(e) => {
                                 e.preventDefault();
                                 enviarPerguntaIa(chatMsg);
                               }}
-                              className="flex gap-2"
+                              className="flex shrink-0 gap-2 pt-2"
                             >
                               <input
                                 value={chatMsg}
@@ -2877,11 +4245,12 @@ export function MobileAppShell({
                         )}
                       </main>
 
-                      {/* BARRA INFERIOR PAIS: FAMÍLIA & METAS | REGISTROS | APOIO IA */}
-                      <nav className="grid h-16 shrink-0 grid-cols-3 border-t border-[#5A94D4]/20 bg-white px-2">
+                      {/* BARRA INFERIOR PAIS: METAS | LINHA DO TEMPO | TRILHAS | APOIO IA */}
+                      <nav className="grid h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1">
                         {[
                           { id: "hoje", label: "Metas", icon: HeartHandshake },
-                          { id: "relatar", label: "Registros", icon: BookOpen },
+                          { id: "relatar", label: "Linha", icon: BookOpen },
+                          { id: "trilhas", label: "Trilhas", icon: BookMarked },
                           { id: "ia", label: "Apoio IA", icon: Sparkles },
                         ].map((tab) => {
                           const Icon = tab.icon;
@@ -2907,6 +4276,1222 @@ export function MobileAppShell({
                           );
                         })}
                       </nav>
+                    </div>
+                  )}
+                  {/* ==========================================================
+                      VISÃO 4 — PROFISSIONAL & PROFISSIONAL DE APOIO (MOBILE)
+                     ========================================================== */}
+                  {role === "profissional" && (
+                    <div className="relative flex flex-1 flex-col overflow-hidden bg-[#EAF2FB]">
+                      <header
+                        className="shrink-0 px-5 pt-3 pb-4 text-white"
+                        style={{
+                          background: "linear-gradient(135deg, #1F3F7A 0%, #5A94D4 100%)",
+                        }}
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-[#EAF2FB]/85">
+                              {userTipo === "profissional_apoio"
+                                ? "App Profissional de Apoio"
+                                : "App Profissional Vértice"}
+                            </p>
+                            <h2 className="mt-0.5 text-lg font-extrabold text-white">
+                              Olá, {userName.split(" ").slice(0, 2).join(" ")}
+                            </h2>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Link
+                              href="/convite"
+                              title="Resgatar código de convite"
+                              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+                            >
+                              <Ticket className="h-4 w-4" />
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => (isMaster ? setScreen("login") : handleSignOut())}
+                              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white"
+                            >
+                              <LogOut className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="mt-1 text-xs font-semibold text-[#EAF2FB]">
+                          {alunosLocais.length}{" "}
+                          {alunosLocais.length === 1 ? "criança vinculada" : "crianças vinculadas"} ao seu acesso LGPD.
+                        </p>
+                      </header>
+
+                      <main className="vertice-scroll flex-1 space-y-3 overflow-y-auto px-4 py-4">
+                        {profTab === "pacientes" && (
+                          profFichaAberto && alunoAtual ? (
+                            (() => {
+                              const ehApoioAtual = papelProfissionalNoAluno(alunoAtual) === "apoio";
+                              const metasAl = metas.filter((m) => m.aluno_id === alunoAtual.id);
+                              const bnccAl = bnccLocais.filter((b) => b.aluno_id === alunoAtual.id);
+                              const sensorialAl: string[] = Array.isArray(alunoAtual.perfil_sensorial)
+                                ? alunoAtual.perfil_sensorial.filter(Boolean)
+                                : [];
+                              const barreirasAl: string[] = Array.isArray(alunoAtual.barreiras_conhecidas)
+                                ? alunoAtual.barreiras_conhecidas.filter(Boolean)
+                                : [];
+                              const hiperfocosAl: string[] = Array.isArray(alunoAtual.forcas_hiperfocos)
+                                ? alunoAtual.forcas_hiperfocos.filter(Boolean)
+                                : [];
+
+                              return (
+                                <div className="space-y-3 text-xs">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setProfFichaAberto(false)}
+                                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-white px-3 py-1.5 font-extrabold text-[#1F3F7A] shadow-2xs"
+                                    >
+                                      <ArrowLeft className="h-3.5 w-3.5" />
+                                      Voltar
+                                    </button>
+                                    <span
+                                      className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold ${
+                                        ehApoioAtual
+                                          ? "bg-[#A99BE8]/35 text-[#1F3F7A]"
+                                          : "bg-white text-[#5A94D4]"
+                                      }`}
+                                    >
+                                      {ehApoioAtual ? "Apoio • Consulta" : "Responsável • Mobile"}
+                                    </span>
+                                  </div>
+
+                                  {/* Cartão de Identidade da Criança */}
+                                  <div className="rounded-2xl border border-[#5A94D4]/30 bg-white p-4 shadow-2xs">
+                                    <div className="flex items-center gap-3">
+                                      {alunoAtual.foto_url ? (
+                                        <img
+                                          src={alunoAtual.foto_url}
+                                          alt={alunoAtual.nome}
+                                          className="h-12 w-12 rounded-full border border-[#5A94D4]/30 object-cover"
+                                        />
+                                      ) : (
+                                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#1F3F7A] text-sm font-extrabold text-white">
+                                          {iniciaisNome(alunoAtual.nome)}
+                                        </div>
+                                      )}
+                                      <div className="min-w-0 flex-1">
+                                        <h3 className="truncate text-sm font-extrabold text-[#1F3F7A]">
+                                          {alunoAtual.nome}
+                                        </h3>
+                                        <p className="text-[11px] font-semibold text-[#1F3F7A]/70">
+                                          {alunoAtual.ano_escolar || "Turma"} •{" "}
+                                          {calcularIdadeTexto(alunoAtual.data_nascimento, alunoAtual.ano_escolar)}
+                                          {alunoAtual.escola ? ` • ${alunoAtual.escola}` : ""}
+                                        </p>
+                                      </div>
+                                    </div>
+
+                                    <div className="mt-3">
+                                      <div className="flex items-center justify-between text-[10px] font-bold text-[#5A94D4]">
+                                        <span>Progresso Geral das Metas</span>
+                                        <span className="text-[#1F3F7A]">
+                                          {Math.round(Number(alunoAtual.progresso_metas_atual || 0))}%
+                                        </span>
+                                      </div>
+                                      <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-[#EAF2FB]">
+                                        <div
+                                          className="h-full rounded-full bg-[#5A94D4]"
+                                          style={{
+                                            width: `${Math.min(100, Math.round(Number(alunoAtual.progresso_metas_atual || 0)))}%`,
+                                          }}
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <p className="mt-2.5 flex items-center gap-1.5 rounded-xl bg-[#EAF2FB]/70 px-2.5 py-1.5 text-[10px] font-semibold text-[#1F3F7A]/80">
+                                      <Lock className="h-3 w-3 shrink-0 text-[#5A94D4]" />
+                                      <span>Edição do PEI Bimestral é feita exclusivamente no Painel Web.</span>
+                                    </p>
+                                  </div>
+
+                                  {/* Sub-abas da Ficha Mobile: Perfil | Metas | Validar BNCC */}
+                                  <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[#5A94D4]/25 bg-white p-1">
+                                    {[
+                                      { id: "perfil", label: "Ficha" },
+                                      { id: "metas", label: `Metas (${metasAl.length})` },
+                                      { id: "bncc", label: `BNCC (${bnccAl.length})` },
+                                    ].map((st) => (
+                                      <button
+                                        key={st.id}
+                                        type="button"
+                                        onClick={() => setProfFichaSubTab(st.id as typeof profFichaSubTab)}
+                                        className={`cursor-pointer rounded-xl py-2 text-[11px] font-extrabold transition ${
+                                          profFichaSubTab === st.id
+                                            ? "bg-[#1F3F7A] text-white"
+                                            : "text-[#1F3F7A]/70 hover:bg-[#EAF2FB]"
+                                        }`}
+                                      >
+                                        {st.label}
+                                      </button>
+                                    ))}
+                                  </div>
+
+                                  {profFichaSubTab === "perfil" && (
+                                    <div className="space-y-2.5">
+                                      <div className="grid grid-cols-2 gap-2">
+                                        <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-3">
+                                          <p className="text-[9px] font-extrabold uppercase text-[#5A94D4]">
+                                            Hipótese / Condição
+                                          </p>
+                                          <p className="mt-0.5 text-[11px] font-extrabold text-[#1F3F7A]">
+                                            {alunoAtual.condicao_hipotese || "Em acompanhamento"}
+                                          </p>
+                                        </div>
+                                        <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-3">
+                                          <p className="text-[9px] font-extrabold uppercase text-[#5A94D4]">
+                                            Comunicação
+                                          </p>
+                                          <p className="mt-0.5 text-[11px] font-extrabold text-[#1F3F7A]">
+                                            {alunoAtual.comunicacao_canal || "Verbal"}
+                                            {alunoAtual.usa_caa ? " • CAA" : ""}
+                                          </p>
+                                        </div>
+                                      </div>
+
+                                      {alunoAtual.medicacao_cuidados && (
+                                        <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-3">
+                                          <p className="text-[9px] font-extrabold uppercase text-[#5A94D4]">
+                                            Medicação &amp; Cuidados
+                                          </p>
+                                          <p className="mt-0.5 text-[11px] text-[#1F3F7A]">
+                                            {alunoAtual.medicacao_cuidados}
+                                          </p>
+                                        </div>
+                                      )}
+
+                                      {barreirasAl.length > 0 && (
+                                        <div className="rounded-2xl border border-[#E9A80B]/40 bg-white p-3">
+                                          <p className="text-[9px] font-extrabold uppercase text-[#E9A80B]">
+                                            Barreiras Conhecidas
+                                          </p>
+                                          <div className="mt-1.5 flex flex-wrap gap-1">
+                                            {barreirasAl.map((b, i) => (
+                                              <span
+                                                key={i}
+                                                className="rounded-lg bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-[#1F3F7A]"
+                                              >
+                                                {b}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {sensorialAl.length > 0 && (
+                                        <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-3">
+                                          <p className="text-[9px] font-extrabold uppercase text-[#5A94D4]">
+                                            Perfil Sensorial
+                                          </p>
+                                          <p className="mt-1 text-[11px] text-[#1F3F7A]/85">
+                                            {sensorialAl.join(" • ")}
+                                          </p>
+                                        </div>
+                                      )}
+
+                                      {hiperfocosAl.length > 0 && (
+                                        <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-3">
+                                          <p className="text-[9px] font-extrabold uppercase text-[#5A94D4]">
+                                            Forças &amp; Hiperfocos
+                                          </p>
+                                          <div className="mt-1.5 flex flex-wrap gap-1">
+                                            {hiperfocosAl.map((h, i) => (
+                                              <span
+                                                key={i}
+                                                className="rounded-lg bg-[#EAF2FB] px-2 py-0.5 text-[10px] font-bold text-[#1F3F7A]"
+                                              >
+                                                ★ {h}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      <div className="flex gap-2 pt-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setProfFichaAberto(false);
+                                            setProfTab("parecer");
+                                          }}
+                                          className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl bg-[#1F3F7A] py-2.5 text-[11px] font-extrabold text-white"
+                                        >
+                                          <FileUp className="h-3.5 w-3.5" />
+                                          Inserir Parecer / PDF
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setProfFichaAberto(false);
+                                            setProfTab("ia");
+                                          }}
+                                          className="flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#5A94D4]/40 bg-white px-3.5 py-2.5 text-[11px] font-extrabold text-[#1F3F7A]"
+                                        >
+                                          <Sparkles className="h-3.5 w-3.5 text-[#E9A80B]" />
+                                          IA
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {profFichaSubTab === "metas" && (
+                                    <div className="space-y-3">
+                                      {metasAl.length === 0 ? (
+                                        <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-4 text-center text-[11px] text-[#1F3F7A]/70">
+                                          Nenhuma meta ativa cadastrada ainda.
+                                        </div>
+                                      ) : (
+                                        metasAl.map((mt) => {
+                                          const pct = Math.min(100, Math.round(Number(mt.progresso_percentual || 0)));
+                                          return (
+                                            <div
+                                              key={mt.id}
+                                              className="rounded-2xl border border-[#5A94D4]/25 bg-white p-3.5 shadow-2xs"
+                                            >
+                                              <div className="flex items-center justify-between gap-2">
+                                                <span className="rounded-full bg-[#EAF2FB] px-2 py-0.5 text-[9px] font-extrabold uppercase text-[#5A94D4]">
+                                                  {mt.ambiente || "ambos"}
+                                                </span>
+                                                <span className="text-[11px] font-extrabold text-[#1F3F7A]">
+                                                  {pct}%
+                                                </span>
+                                              </div>
+                                              <p className="mt-1 font-extrabold text-[#1F3F7A]">
+                                                {mt.habilidade || mt.titulo}
+                                              </p>
+                                              {mt.atividade_nome && (
+                                                <p className="mt-0.5 text-[10px] text-[#1F3F7A]/75">
+                                                  Atividade: {mt.atividade_nome}
+                                                </p>
+                                              )}
+                                              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#EAF2FB]">
+                                                <div
+                                                  className="h-full rounded-full bg-[#5A94D4]"
+                                                  style={{ width: `${pct}%` }}
+                                                />
+                                              </div>
+                                            </div>
+                                          );
+                                        })
+                                      )}
+
+                                      <form
+                                        onSubmit={handleSalvarRelatoProfMobile}
+                                        className="space-y-2 rounded-2xl border border-[#5A94D4]/25 bg-white p-3.5"
+                                      >
+                                        <p className="text-[11px] font-extrabold text-[#1F3F7A]">
+                                          Registrar Relato Rápido de Sessão
+                                        </p>
+                                        <textarea
+                                          required
+                                          rows={2}
+                                          value={profRelatoRapido}
+                                          onChange={(e) => setProfRelatoRapido(e.target.value)}
+                                          placeholder="Resumo rápido do atendimento ou observação..."
+                                          className="w-full rounded-xl border border-[#5A94D4]/30 p-2.5 text-[11px] text-[#1F3F7A]"
+                                        />
+                                        <AnexoMidiaRelato
+                                          alunoId={alunoAtual.id}
+                                          fotoUrl={profRelatoFotoUrl}
+                                          audioUrl={profRelatoAudioUrl}
+                                          onChangeFoto={setProfRelatoFotoUrl}
+                                          onChangeAudio={setProfRelatoAudioUrl}
+                                        />
+                                        <button
+                                          type="submit"
+                                          disabled={salvandoProfRelato}
+                                          className="w-full cursor-pointer rounded-xl bg-[#1F3F7A] py-2 text-[11px] font-extrabold text-white"
+                                        >
+                                          {salvandoProfRelato ? "Salvando..." : "Salvar Relato"}
+                                        </button>
+                                      </form>
+                                    </div>
+                                  )}
+
+                                  {profFichaSubTab === "bncc" && (
+                                    <div className="space-y-2.5">
+                                      {bnccAl.length === 0 ? (
+                                        <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-4 text-center text-[11px] text-[#1F3F7A]/70">
+                                          Nenhuma atividade BNCC enviada pela escola ainda.
+                                        </div>
+                                      ) : (
+                                        bnccAl.map((b) => (
+                                          <div
+                                            key={b.id}
+                                            className="rounded-2xl border border-[#5A94D4]/25 bg-white p-3.5 shadow-2xs"
+                                          >
+                                            <div className="flex items-center justify-between gap-2">
+                                              <span className="rounded-md bg-[#EAF2FB] px-2 py-0.5 text-[10px] font-extrabold text-[#1F3F7A]">
+                                                {b.materia}
+                                              </span>
+                                              <span
+                                                className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${
+                                                  b.status_auditoria === "adequada" || b.status_auditoria === "aprovada"
+                                                    ? "bg-emerald-100 text-emerald-800"
+                                                    : b.status_auditoria === "precisa_ajuste"
+                                                    ? "bg-amber-100 text-amber-900"
+                                                    : "bg-[#EAF2FB] text-[#5A94D4]"
+                                                }`}
+                                              >
+                                                {b.status_auditoria}
+                                              </span>
+                                            </div>
+                                            <p className="mt-1 font-extrabold text-[#1F3F7A]">{b.titulo}</p>
+                                            {b.notas_adaptacao_ia && (
+                                              <p className="mt-1 text-[10px] text-[#1F3F7A]/80">
+                                                {b.notas_adaptacao_ia}
+                                              </p>
+                                            )}
+                                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                                              {b.url_original && (
+                                                <a
+                                                  href={b.url_original}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  className="inline-flex items-center gap-1 rounded-lg bg-[#EAF2FB] px-2.5 py-1.5 text-[10px] font-extrabold text-[#1F3F7A]"
+                                                >
+                                                  <FileText className="h-3 w-3 text-[#5A94D4]" />
+                                                  Anexo
+                                                </a>
+                                              )}
+                                              {!ehApoioAtual && (
+                                                <>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleValidarBnccMobile(b.id, "adequada")}
+                                                    className="flex-1 cursor-pointer rounded-lg bg-[#1F3F7A] py-1.5 text-[10px] font-extrabold text-white"
+                                                  >
+                                                    ✓ Validar (Adequada)
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleValidarBnccMobile(b.id, "precisa_ajuste")}
+                                                    className="cursor-pointer rounded-lg border border-amber-400 bg-amber-50 px-2.5 py-1.5 text-[10px] font-bold text-amber-900"
+                                                  >
+                                                    Ajuste
+                                                  </button>
+                                                </>
+                                              )}
+                                            </div>
+                                          </div>
+                                        ))
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()
+                          ) : (
+                            <div className="space-y-3">
+                              {alunosLocais.length === 0 ? (
+                                <div className="rounded-2xl border border-[#5A94D4]/25 bg-white p-5 text-center text-xs text-[#1F3F7A]/80">
+                                  Nenhuma criança vinculada ainda. Toque no ícone de convite acima para ativar um código!
+                                </div>
+                              ) : (
+                                alunosLocais.map((al) => {
+                                  const papel = papelProfissionalNoAluno(al);
+                                  const ehApoio = papel === "apoio";
+                                  const pct = Math.min(100, Math.round(Number(al.progresso_metas_atual || 0)));
+                                  const qtdMetas = metas.filter((m) => m.aluno_id === al.id).length;
+                                  const qtdBnccPend = bnccLocais.filter(
+                                    (b) => b.aluno_id === al.id && b.status_auditoria === "pendente_revisao"
+                                  ).length;
+
+                                  return (
+                                    <div
+                                      key={al.id}
+                                      className="rounded-2xl border border-[#5A94D4]/25 bg-white p-3.5 shadow-2xs transition hover:border-[#1F3F7A]"
+                                    >
+                                      <div className="flex items-center justify-between gap-2.5">
+                                        <div className="flex min-w-0 items-center gap-2.5">
+                                          {al.foto_url ? (
+                                            <img
+                                              src={al.foto_url}
+                                              alt={al.nome}
+                                              className="h-10 w-10 shrink-0 rounded-full border border-[#5A94D4]/30 object-cover"
+                                            />
+                                          ) : (
+                                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1F3F7A] text-xs font-extrabold text-white">
+                                              {iniciaisNome(al.nome)}
+                                            </div>
+                                          )}
+                                          <div className="min-w-0">
+                                            <p className="truncate text-sm font-extrabold text-[#1F3F7A]">
+                                              {al.nome}
+                                            </p>
+                                            <p className="text-[11px] font-medium text-[#1F3F7A]/70">
+                                              {al.ano_escolar || "Turma"} •{" "}
+                                              {calcularIdadeTexto(al.data_nascimento, al.ano_escolar)}
+                                            </p>
+                                          </div>
+                                        </div>
+                                        <span
+                                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                                            ehApoio
+                                              ? "bg-[#A99BE8]/30 text-[#1F3F7A]"
+                                              : "bg-[#EAF2FB] text-[#5A94D4]"
+                                          }`}
+                                        >
+                                          {ehApoio ? "Apoio" : "Responsável"}
+                                        </span>
+                                      </div>
+
+                                      {/* Mini barra de progresso + indicadores */}
+                                      <div className="mt-2.5 flex items-center gap-2">
+                                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#EAF2FB]">
+                                          <div
+                                            className="h-full rounded-full bg-[#5A94D4]"
+                                            style={{ width: `${pct}%` }}
+                                          />
+                                        </div>
+                                        <span className="text-[10px] font-extrabold text-[#1F3F7A]">
+                                          {pct}%
+                                        </span>
+                                        <span className="text-[10px] font-semibold text-[#5A94D4]">
+                                          • {qtdMetas} {qtdMetas === 1 ? "meta" : "metas"}
+                                        </span>
+                                        {qtdBnccPend > 0 && !ehApoio && (
+                                          <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-900">
+                                            {qtdBnccPend} BNCC
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="mt-3 grid grid-cols-3 gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedAlunoId(al.id);
+                                            setProfFichaSubTab("perfil");
+                                            setProfFichaAberto(true);
+                                          }}
+                                          className="flex cursor-pointer items-center justify-center gap-1 rounded-xl bg-[#1F3F7A] py-2 text-[10px] font-extrabold text-white"
+                                        >
+                                          <ClipboardList className="h-3.5 w-3.5" />
+                                          Ficha
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedAlunoId(al.id);
+                                            setProfFichaAberto(false);
+                                            setProfTab("parecer");
+                                          }}
+                                          className="flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#5A94D4]/35 bg-[#EAF2FB] py-2 text-[10px] font-extrabold text-[#1F3F7A]"
+                                        >
+                                          <FileUp className="h-3.5 w-3.5 text-[#5A94D4]" />
+                                          Parecer
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedAlunoId(al.id);
+                                            setProfFichaAberto(false);
+                                            setChatHistory([]);
+                                            setProfTab("ia");
+                                          }}
+                                          className="flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#1F3F7A]/20 bg-white py-2 text-[10px] font-extrabold text-[#1F3F7A]"
+                                        >
+                                          <Sparkles className="h-3.5 w-3.5 text-[#E9A80B]" />
+                                          IA
+                                        </button>
+                                      </div>
+                                      <Link
+                                        href={`/anamnese?modo=professor&aluno=${encodeURIComponent(al.id)}&nome=${encodeURIComponent(al.nome)}&origem=${encodeURIComponent(userTipo === "profissional_apoio" ? "profissional_apoio" : "profissional")}`}
+                                        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#5A94D4]/35 bg-[#EAF2FB]/45 py-1.5 text-[10px] font-extrabold text-[#1F3F7A] transition hover:bg-[#EAF2FB]"
+                                      >
+                                        <ClipboardList className="h-3 w-3 text-[#5A94D4]" />
+                                        Responder Triagem / Observa??es
+                                      </Link>
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          )
+                        )}
+
+                        {profTab === "alertas" && (
+                          <div className="space-y-3.5 text-xs">
+                            <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#5A94D4]/30 bg-white p-3.5 shadow-2xs">
+                              <div>
+                                <p className="font-extrabold text-[#1F3F7A]">
+                                  Notificações Push (PWA)
+                                </p>
+                                <p className="text-[10px] text-[#1F3F7A]/70">
+                                  {pushAtivo
+                                    ? "Ativo neste dispositivo para alertas laranja/vermelho."
+                                    : "Ative para receber avisos críticos em tempo real."}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleAtivarPush}
+                                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl px-3 py-2 text-[10px] font-extrabold ${
+                                  pushAtivo
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-[#1F3F7A] text-white"
+                                }`}
+                              >
+                                <BellRing className="h-3.5 w-3.5" />
+                                {pushAtivo ? "Ativo" : "Ativar Push"}
+                              </button>
+                            </div>
+
+                            <section className="space-y-2">
+                              <h3 className="text-[11px] font-extrabold uppercase tracking-wide text-[#5A94D4]">
+                                Radar de Risco IA ({alertasLocais.length})
+                              </h3>
+                              {alertasLocais.length === 0 ? (
+                                <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-4 text-center text-[11px] text-[#1F3F7A]/70">
+                                  Nenhum alerta crítico pendente no momento. Tudo sob controle!
+                                </div>
+                              ) : (
+                                alertasLocais.map((al) => (
+                                  <div
+                                    key={al.id}
+                                    className={`rounded-2xl border-2 bg-white p-3.5 shadow-2xs ${
+                                      al.nivel_risco === "vermelho"
+                                        ? "border-red-400"
+                                        : al.nivel_risco === "laranja"
+                                        ? "border-orange-300"
+                                        : "border-amber-300"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span
+                                        className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${
+                                          al.nivel_risco === "vermelho"
+                                            ? "bg-red-600 text-white"
+                                            : al.nivel_risco === "laranja"
+                                            ? "bg-orange-500 text-white"
+                                            : "bg-amber-400 text-[#1F3F7A]"
+                                        }`}
+                                      >
+                                        {al.nivel_risco} • {al.origem_papel}
+                                      </span>
+                                      <span className="text-[10px] font-semibold text-[#1F3F7A]/60">
+                                        {al.origem_nome}
+                                      </span>
+                                    </div>
+                                    <p className="mt-1.5 font-extrabold text-[#1F3F7A]">
+                                      &ldquo;{al.mensagem_usuario}&rdquo;
+                                    </p>
+                                    <p className="mt-0.5 text-[10px] text-[#1F3F7A]/75">
+                                      Gatilho: {al.motivo_gatilho}
+                                    </p>
+                                    <div className="mt-2.5 flex gap-2">
+                                      {al.status === "pendente" && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAtualizarAlerta(al.id, "ciente")}
+                                          className="flex-1 cursor-pointer rounded-xl border border-[#5A94D4]/40 bg-[#EAF2FB] py-1.5 text-[10px] font-extrabold text-[#1F3F7A]"
+                                        >
+                                          Dar Ciência
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAtualizarAlerta(al.id, "resolvido")}
+                                        className="flex-1 cursor-pointer rounded-xl bg-[#1F3F7A] py-1.5 text-[10px] font-extrabold text-white"
+                                      >
+                                        Resolver
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))
+                              )}
+                            </section>
+
+                            {userTipo !== "profissional_apoio" && (
+                              <section className="space-y-2">
+                                <h3 className="text-[11px] font-extrabold uppercase tracking-wide text-[#5A94D4]">
+                                  Indicações da Equipe de Apoio ({indicacoesLocais.length})
+                                </h3>
+                                {indicacoesLocais.length === 0 ? (
+                                  <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-4 text-center text-[11px] text-[#1F3F7A]/70">
+                                    Nenhuma indicação de jogo/atividade pendente.
+                                  </div>
+                                ) : (
+                                  indicacoesLocais.map((ind) => (
+                                    <div
+                                      key={ind.id}
+                                      className="rounded-2xl border border-[#A99BE8]/50 bg-white p-3.5 shadow-2xs"
+                                    >
+                                      <p className="text-[10px] font-extrabold uppercase text-[#5A94D4]">
+                                        {ind.tipo_item} • {ind.indicado_por_nome}
+                                      </p>
+                                      <p className="mt-0.5 font-extrabold text-[#1F3F7A]">{ind.titulo}</p>
+                                      <p className="mt-1 text-[11px] text-[#1F3F7A]/80">
+                                        {ind.justificativa}
+                                      </p>
+                                      <div className="mt-2.5 flex gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAvaliarIndicacao(ind, "aceita_tempo_livre")}
+                                          className="flex-1 cursor-pointer rounded-xl bg-[#1F3F7A] py-1.5 text-[10px] font-extrabold text-white"
+                                        >
+                                          Liberar Tempo Livre
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAvaliarIndicacao(ind, "recusada")}
+                                          className="cursor-pointer rounded-xl border border-[#5A94D4]/30 px-3 py-1.5 text-[10px] font-bold text-[#1F3F7A]"
+                                        >
+                                          Dispensar
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ))
+                                )}
+                              </section>
+                            )}
+                          </div>
+                        )}
+
+                        {profTab === "parecer" && alunoAtual && (
+                          <div className="space-y-3.5">
+                            <div className="rounded-2xl border border-[#5A94D4]/25 bg-white p-3.5 text-xs">
+                              <label className="mb-1 block text-[10px] font-extrabold uppercase text-[#5A94D4]">
+                                Paciente selecionado
+                              </label>
+                              <select
+                                value={selectedAlunoId}
+                                onChange={(e) => setSelectedAlunoId(e.target.value)}
+                                className="w-full rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/50 px-3 py-2 text-xs font-extrabold text-[#1F3F7A]"
+                              >
+                                {alunosLocais.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.nome} ({papelProfissionalNoAluno(a) === "apoio" ? "Apoio" : "Responsável"})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <form
+                              onSubmit={handleSalvarParecerMobile}
+                              className="space-y-3 rounded-2xl border border-[#5A94D4]/30 bg-white p-4 text-xs shadow-2xs"
+                            >
+                              <h3 className="text-sm font-extrabold text-[#1F3F7A]">
+                                Novo Parecer / Ata — {primeiroNomeAluno}
+                              </h3>
+                              <input
+                                required
+                                value={profTituloParecer}
+                                onChange={(e) => setProfTituloParecer(e.target.value)}
+                                placeholder="Título (ex.: Parecer Fonoaudiologia)"
+                                className="w-full rounded-xl border border-[#5A94D4]/35 px-3 py-2 text-xs text-[#1F3F7A]"
+                              />
+                              <textarea
+                                required
+                                rows={3}
+                                value={profTextoParecer}
+                                onChange={(e) => setProfTextoParecer(e.target.value)}
+                                placeholder="Resumo da sessão ou recomendação técnica..."
+                                className="w-full rounded-xl border border-[#5A94D4]/35 p-3 text-xs text-[#1F3F7A]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => profPdfRef.current?.click()}
+                                className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#5A94D4]/40 bg-[#EAF2FB] py-2 font-extrabold text-[#1F3F7A]"
+                              >
+                                <FileUp className="h-3.5 w-3.5 text-[#5A94D4]" />
+                                {profArquivoParecer ? profArquivoParecer.name : "Anexar PDF ou Foto (LGPD)"}
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={enviandoArquivo}
+                                className="w-full cursor-pointer rounded-xl bg-[#1F3F7A] py-2.5 font-extrabold text-white"
+                              >
+                                {enviandoArquivo ? "Enviando..." : "Salvar Parecer"}
+                              </button>
+                            </form>
+
+                            <section className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 text-xs">
+                              <h4 className="text-[11px] font-extrabold uppercase text-[#5A94D4]">
+                                Pareceres recentes de {primeiroNomeAluno}
+                              </h4>
+                              <div className="mt-2 space-y-2">
+                                {relatoriosLocais
+                                  .filter((r) => r.aluno_id === alunoAtual.id)
+                                  .slice(0, 6)
+                                  .map((r) => (
+                                    <div
+                                      key={r.id}
+                                      className="rounded-xl border border-[#5A94D4]/20 bg-[#EAF2FB]/45 p-2.5"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="font-extrabold text-[#1F3F7A]">
+                                          {r.especialista_nome || r.profissional_nome}
+                                        </span>
+                                        {r.url_anexo && (
+                                          <a
+                                            href={r.url_anexo}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#5A94D4] hover:underline"
+                                          >
+                                            <FileText className="h-3 w-3" />
+                                            PDF
+                                          </a>
+                                        )}
+                                      </div>
+                                      <p className="mt-1 text-[11px] text-[#1F3F7A]/85">{r.resumo_clinico || r.resumo}</p>
+                                    </div>
+                                  ))}
+                              </div>
+                            </section>
+                          </div>
+                        )}
+
+                        {profTab === "ia" && (
+                          <div className="flex min-h-[calc(100%-8px)] flex-col justify-between gap-3">
+                            <div className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 text-xs shadow-2xs">
+                              <p className="font-extrabold text-[#1F3F7A]">
+                                Assistente Profissional — {primeiroNomeAluno}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-[#1F3F7A]/70">
+                                Tire dúvidas rápidas de manejo e síntese do acompanhamento.
+                              </p>
+                            </div>
+                            {carregandoHistorico && chatHistory.length === 0 && (
+                              <p className="py-2 text-center text-[11px] font-semibold text-[#5A94D4]">
+                                Carregando conversa anterior...
+                              </p>
+                            )}
+                            {chatHistory.length > 0 && (
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={limparConversaIa}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[10px] font-bold text-[#1F3F7A]/70 hover:text-[#1F3F7A]"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Nova conversa
+                                </button>
+                              </div>
+                            )}
+                            {chatHistory.map((item, idx) => (
+                              <div
+                                key={idx}
+                                className={`rounded-2xl p-3.5 text-xs leading-relaxed ${
+                                  item.from === "user" ? "ml-6 bg-[#1F3F7A] font-semibold text-white" : (role as string) !== "profissional" ? "mr-4 border border-[#5A94D4]/25 bg-white text-[#1F3F7A]" : item.riskLevel === "vermelho"
+                                    ? "mr-2 border-2 border-red-400 bg-red-50 text-[#1F3F7A]"
+                                    : item.riskLevel === "laranja"
+                                    ? "mr-2 border-2 border-orange-300 bg-orange-50/80 text-[#1F3F7A]"
+                                    : item.riskLevel === "amarelo"
+                                    ? "mr-2 border border-amber-300 bg-amber-50/70 text-[#1F3F7A]"
+                                    : "mr-4 border border-[#5A94D4]/25 bg-white text-[#1F3F7A]"
+                                }`}
+                              >
+                                {(role as string) === "profissional" && item.from === "ia" && item.riskLevel && item.riskLevel !== "verde" && (
+                                  <span
+                                    className={`mb-1.5 inline-block rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${
+                                      item.riskLevel === "vermelho"
+                                        ? "bg-red-600 text-white"
+                                        : item.riskLevel === "laranja"
+                                        ? "bg-orange-500 text-white"
+                                        : "bg-amber-400 text-[#1F3F7A]"
+                                    }`}
+                                  >
+                                    {item.riskLevel === "vermelho"
+                                      ? "Alerta Prioritário • Proteção"
+                                      : item.riskLevel === "laranja"
+                                      ? "Atenção • Baseado em Evidência"
+                                      : "Alinhar com a Profissional"}
+                                  </span>
+                                )}
+                                {item.from === "user" ? (
+                                  item.text
+                                ) : item.text ? (
+                                  <div>
+                                    <VerticeMarkdown content={item.text} />
+                                    {(role as string) === "aluno" ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => falarTextoPtBr(item.text)}
+                                        className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#EAF2FB] px-2 py-1 text-[10px] font-extrabold text-[#1F3F7A]"
+                                      >
+                                        <Volume2 className="h-3 w-3 text-[#5A94D4]" />
+                                        Ouvir resposta
+                                      </button>
+                                    ) : (
+                                      !loadingIa && (
+                                        <div className="mt-2 flex items-center gap-1.5 border-t border-[#EAF2FB] pt-2">
+                                          <span className="text-[9px] font-bold text-[#1F3F7A]/55">
+                                            Funcionou?
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleFeedbackIa(idx, "funcionou")}
+                                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                              feedbacksDados[idx] === "funcionou"
+                                                ? "bg-emerald-600 text-white"
+                                                : "bg-[#EAF2FB] text-[#1F3F7A] hover:bg-emerald-100"
+                                            }`}
+                                          >
+                                            <ThumbsUp className="h-2.5 w-2.5" />
+                                            Sim
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleFeedbackIa(idx, "nao_funcionou")}
+                                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                              feedbacksDados[idx] === "nao_funcionou"
+                                                ? "bg-amber-500 text-white"
+                                                : "bg-[#EAF2FB] text-[#1F3F7A] hover:bg-amber-100"
+                                            }`}
+                                          >
+                                            <ThumbsDown className="h-2.5 w-2.5" />
+                                            Não
+                                          </button>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5A94D4]">
+                                    Escrevendo resposta...
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                            {erroIa && (
+                              <IaBusyAlert
+                                compact
+                                rawError={erroIa}
+                                retrying={loadingIa}
+                                onRetry={() => {
+                                  if (ultimaMensagemErro) enviarPerguntaIa(ultimaMensagemErro);
+                                }}
+                              />
+                            )}
+                            <form onSubmit={(e) => { e.preventDefault(); enviarPerguntaIa(chatMsg); }} className="sticky bottom-0 z-10 flex shrink-0 gap-2 bg-[#EAF2FB]/95 py-1.5 backdrop-blur-xs"
+                            >
+                              <input
+                                value={chatMsg}
+                                onChange={(e) => setChatMsg(e.target.value)}
+                                placeholder="Pergunte sobre o acompanhamento..."
+                                className="flex-1 rounded-2xl border border-[#5A94D4]/35 bg-white px-3.5 py-2.5 text-xs text-[#1F3F7A]"
+                              />
+                              <button
+                                type="submit"
+                                disabled={loadingIa}
+                                className="cursor-pointer rounded-2xl bg-[#1F3F7A] px-4 py-2.5 text-xs font-extrabold text-white"
+                              >
+                                <Send className="h-3.5 w-3.5" />
+                              </button>
+                            </form>
+                          </div>
+                        )}
+                      </main>
+
+                      <nav className="grid h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1">
+                        {[
+                          { id: "pacientes", label: "Crianças", icon: Users, badge: 0 },
+                          {
+                            id: "alertas",
+                            label: "Alertas",
+                            icon: Bell,
+                            badge: alertasLocais.length + (userTipo !== "profissional_apoio" ? indicacoesLocais.length : 0),
+                          },
+                          { id: "parecer", label: "Parecer", icon: FileText, badge: 0 },
+                          { id: "ia", label: "Apoio IA", icon: Sparkles, badge: 0 },
+                        ].map((tab) => {
+                          const Icon = tab.icon;
+                          const active = profTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setProfTab(tab.id as typeof profTab)}
+                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-extrabold ${
+                                active ? "text-[#1F3F7A]" : "text-[#1F3F7A]/55"
+                              }`}
+                            >
+                              <div
+                                className={`flex h-7 w-11 items-center justify-center rounded-full ${
+                                  active ? "bg-[#EAF2FB] text-[#5A94D4]" : ""
+                                }`}
+                              >
+                                <div className="relative">
+                                  <Icon className="h-4 w-4" />
+                                  {tab.badge > 0 && (
+                                    <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-extrabold text-white">
+                                      {tab.badge}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <span>{tab.label}</span>
+                            </button>
+                          );
+                        })}
+                      </nav>
+                    </div>
+                  )}
+
+                  {/* ==========================================================
+                      MODAL TRAVA DE SAÍDA DO MODO ALUNO (PIN DOS PAIS)
+                     ========================================================== */}
+                  {modalPinSaida && (
+                    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-4">
+                      <div className="w-full rounded-3xl bg-white p-5 text-center shadow-2xl">
+                        <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EAF2FB] text-[#1F3F7A]">
+                          <Lock className="h-5 w-5" />
+                        </div>
+                        <h4 className="text-sm font-extrabold text-[#1F3F7A]">
+                          Sair do Modo Aluno
+                        </h4>
+                        <p className="mt-0.5 text-[11px] text-[#1F3F7A]/75">
+                          Digite o PIN dos pais (4 dígitos) para voltar ao painel da família.
+                        </p>
+
+                        {erroPinSaida && (
+                          <p className="mt-2 rounded-xl bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-800">
+                            {erroPinSaida}
+                          </p>
+                        )}
+
+                        <div className="my-3 flex justify-center gap-2">
+                          {[0, 1, 2, 3].map((i) => (
+                            <div
+                              key={i}
+                              className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#5A94D4]/40 bg-[#EAF2FB]/40 text-lg font-extrabold text-[#1F3F7A]"
+                            >
+                              {pinSaidaDigitado[i] ? "●" : ""}
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2">
+                          {["1", "2", "3", "4", "5", "6", "7", "8", "9", "cancel", "0", "del"].map(
+                            (k, idx) =>
+                              k === "cancel" ? (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => setModalPinSaida(false)}
+                                  className="h-10 cursor-pointer rounded-xl bg-[#EAF2FB] text-[11px] font-bold text-[#1F3F7A]"
+                                >
+                                  Voltar
+                                </button>
+                              ) : k === "del" ? (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => setPinSaidaDigitado((p) => p.slice(0, -1))}
+                                  className="flex h-10 cursor-pointer items-center justify-center rounded-xl bg-[#EAF2FB] text-[#1F3F7A]"
+                                >
+                                  <Delete className="h-4 w-4" />
+                                </button>
+                              ) : (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => {
+                                    const next = pinSaidaDigitado + k;
+                                    setPinSaidaDigitado(next);
+                                    if (next.length === 4) {
+                                      handleConfirmarPinSaida(next);
+                                    }
+                                  }}
+                                  className="h-10 cursor-pointer rounded-xl border border-[#5A94D4]/30 bg-white text-sm font-extrabold text-[#1F3F7A] hover:bg-[#EAF2FB]"
+                                >
+                                  {k}
+                                </button>
+                              )
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ==========================================================
+                      MODAL CONFIGURAR MINHA SENHA DO ALUNO (FIGURAS / PIN / TEXTO)
+                     ========================================================== */}
+                  {modalConfigSenhaAluno && alunoAtual && (
+                    <div className="absolute inset-0 z-40 flex items-end bg-black/55 p-3">
+                      <div className="max-h-[88%] w-full overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                          <div>
+                            <h4 className="text-sm font-extrabold text-[#1F3F7A]">
+                              Escolher Minha Senha
+                            </h4>
+                            <p className="text-[11px] text-[#1F3F7A]/70">
+                              Apelido para login próprio:{" "}
+                              <strong>{alunoAtual.codigo_acesso_aluno || primeiroNomeAluno.toLowerCase()}</strong>
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setModalConfigSenhaAluno(false)}
+                            className="cursor-pointer rounded-full p-1 text-[#1F3F7A]/70 hover:bg-[#EAF2FB]"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        <form onSubmit={handleSalvarConfigSenhaAluno} className="space-y-3 text-xs">
+                          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#EAF2FB] p-1">
+                            {[
+                              { id: "figuras", label: "4 Figuras" },
+                              { id: "pin", label: "PIN 4 nº" },
+                              { id: "texto", label: "Senha" },
+                            ].map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setNovaModSenha(opt.id as ModoSenhaAluno)}
+                                className={`cursor-pointer rounded-lg py-1.5 text-[11px] font-extrabold ${
+                                  novaModSenha === opt.id
+                                    ? "bg-[#1F3F7A] text-white"
+                                    : "text-[#1F3F7A]"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {novaModSenha === "figuras" && (
+                            <div className="space-y-2">
+                              <p className="text-[11px] font-bold text-[#1F3F7A]">
+                                Escolha 4 figuras na ordem ({novasFiguras.length}/4):
+                              </p>
+                              <div className="flex items-center justify-center gap-1.5">
+                                {[0, 1, 2, 3].map((slot) => {
+                                  const f = FIGURAS_SENHA_ALUNO.find(
+                                    (x) => x.id === novasFiguras[slot]
+                                  );
+                                  return (
+                                    <div
+                                      key={slot}
+                                      className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#5A94D4]/40 bg-[#EAF2FB]/40 text-xl"
+                                    >
+                                      {f ? f.emoji : ""}
+                                    </div>
+                                  );
+                                })}
+                                {novasFiguras.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setNovasFiguras((p) => p.slice(0, -1))}
+                                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl bg-[#EAF2FB] text-[#1F3F7A]"
+                                  >
+                                    <Delete className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-4 gap-1.5">
+                                {FIGURAS_SENHA_ALUNO.map((fig) => (
+                                  <button
+                                    key={fig.id}
+                                    type="button"
+                                    onClick={() => {
+                                      if (novasFiguras.length < 4) {
+                                        setNovasFiguras((p) => [...p, fig.id]);
+                                      }
+                                    }}
+                                    className="flex cursor-pointer flex-col items-center rounded-xl border border-[#5A94D4]/25 bg-white py-1.5 hover:bg-[#EAF2FB]"
+                                  >
+                                    <span className="text-xl">{fig.emoji}</span>
+                                    <span className="text-[9px] font-bold text-[#1F3F7A]">
+                                      {fig.label}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {novaModSenha === "pin" && (
+                            <div>
+                              <label className="mb-1 block font-bold text-[#1F3F7A]">
+                                Novo PIN de 4 números:
+                              </label>
+                              <input
+                                type="tel"
+                                maxLength={4}
+                                value={novoPinAluno}
+                                onChange={(e) =>
+                                  setNovoPinAluno(e.target.value.replace(/\D/g, "").slice(0, 4))
+                                }
+                                placeholder="Ex.: 1234"
+                                className="h-10 w-full rounded-xl border border-[#5A94D4]/35 px-3 text-center text-base font-extrabold tracking-widest text-[#1F3F7A]"
+                              />
+                            </div>
+                          )}
+
+                          {novaModSenha === "texto" && (
+                            <div>
+                              <label className="mb-1 block font-bold text-[#1F3F7A]">
+                                Nova senha (mínimo 6 caracteres):
+                              </label>
+                              <input
+                                type="text"
+                                minLength={6}
+                                value={novaSenhaTexto}
+                                onChange={(e) => setNovaSenhaTexto(e.target.value)}
+                                placeholder="Digite a nova senha"
+                                className="h-10 w-full rounded-xl border border-[#5A94D4]/35 px-3 text-xs text-[#1F3F7A]"
+                              />
+                            </div>
+                          )}
+
+                          {userTipo !== "aluno" && (
+                            <div className="rounded-xl bg-[#EAF2FB]/60 p-2.5">
+                              <label className="mb-1 block text-[10px] font-extrabold text-[#1F3F7A]">
+                                PIN dos pais para sair do Modo Aluno (4 dígitos):
+                              </label>
+                              <input
+                                type="tel"
+                                maxLength={4}
+                                value={novoPinPais}
+                                onChange={(e) =>
+                                  setNovoPinPais(e.target.value.replace(/\D/g, "").slice(0, 4))
+                                }
+                                className="h-9 w-full rounded-lg border border-[#5A94D4]/30 bg-white px-3 text-center font-mono text-xs font-extrabold text-[#1F3F7A]"
+                              />
+                            </div>
+                          )}
+
+                          <div className="flex gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModalConfigSenhaAluno(false);
+                                setErroSenhaAluno(null);
+                              }}
+                              className="flex-1 cursor-pointer rounded-xl border border-[#5A94D4]/30 py-2 font-bold text-[#1F3F7A]"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={salvandoSenhaAluno}
+                              className="flex-1 cursor-pointer rounded-xl bg-[#1F3F7A] py-2 font-extrabold text-white disabled:opacity-60"
+                            >
+                              {salvandoSenhaAluno ? "Salvando..." : "Salvar Senha"}
+                            </button>
+                          </div>
+
+                          {erroSenhaAluno && (
+                            <p
+                              role="alert"
+                              className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-center text-[11px] font-bold text-red-700"
+                            >
+                              {erroSenhaAluno}
+                            </p>
+                          )}
+                        </form>
+                      </div>
                     </div>
                   )}
                 </>

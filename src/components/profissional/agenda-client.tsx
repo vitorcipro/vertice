@@ -22,13 +22,19 @@ interface AgendaProps {
   usuarioAtualId: string;
 }
 
+function jaPassou(c: any): boolean {
+  const ref = c.fim_em || c.inicio_em;
+  if (!ref) return false;
+  return new Date(ref).getTime() < Date.now();
+}
+
 export function AgendaClient({
   compromissos,
   alunos,
   usuarioAtualId,
 }: AgendaProps) {
   const router = useRouter();
-  const [filtroStatus, setFiltroStatus] = useState<"agendado" | "realizado" | "todos">("agendado");
+  const [filtroStatus, setFiltroStatus] = useState<"proximos" | "realizados" | "todos">("proximos");
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -53,12 +59,29 @@ export function AgendaClient({
     [alunos]
   );
 
+  const { proximos, realizados } = useMemo(() => {
+    const prox: any[] = [];
+    const real: any[] = [];
+    for (const c of compromissos) {
+      const st = c.status || "agendado";
+      if (st === "agendado" && !jaPassou(c)) {
+        prox.push(c);
+      } else if (st === "realizado" || (st === "agendado" && jaPassou(c))) {
+        real.push(c);
+      }
+    }
+    prox.sort((a, b) => new Date(a.inicio_em).getTime() - new Date(b.inicio_em).getTime());
+    real.sort((a, b) => new Date(b.inicio_em).getTime() - new Date(a.inicio_em).getTime());
+    return { proximos: prox, realizados: real };
+  }, [compromissos]);
+
   const listaFiltrada = useMemo(() => {
-    return compromissos.filter((c) => {
-      if (filtroStatus === "todos") return true;
-      return (c.status || "agendado") === filtroStatus;
-    });
-  }, [compromissos, filtroStatus]);
+    if (filtroStatus === "proximos") return proximos;
+    if (filtroStatus === "realizados") return realizados;
+    return [...compromissos].sort(
+      (a, b) => new Date(b.inicio_em).getTime() - new Date(a.inicio_em).getTime()
+    );
+  }, [compromissos, filtroStatus, proximos, realizados]);
 
   async function handleCriarCompromisso(e: React.FormEvent) {
     e.preventDefault();
@@ -123,9 +146,6 @@ export function AgendaClient({
     }
   }
 
-  const qtdAgendados = compromissos.filter((c) => (c.status || "agendado") === "agendado").length;
-  const qtdRealizados = compromissos.filter((c) => c.status === "realizado").length;
-
   return (
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-5">
       {toast && (
@@ -139,7 +159,7 @@ export function AgendaClient({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-[#1F3F7A]">
-            Agenda Clínica &amp; Reuniões Interdisciplinares
+            Agenda Profissional &amp; Reuniões Interdisciplinares
           </h2>
           <p className="text-xs text-[#575755]">
             Sessões individuais, devolutivas com pais, alinhamentos escolares (AEE) e fechamentos bimestrais.
@@ -149,7 +169,7 @@ export function AgendaClient({
         <button
           type="button"
           onClick={() => setModalAberto(true)}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#1F3F7A] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:opacity-90"
+          className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#1F3F7A] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:opacity-90"
         >
           <Plus className="h-4 w-4" />
           Novo Compromisso
@@ -159,15 +179,15 @@ export function AgendaClient({
       {/* Filtros */}
       <div className="flex flex-wrap gap-2">
         {[
-          { key: "agendado", label: `Próximos (${qtdAgendados})` },
-          { key: "realizado", label: `Realizados (${qtdRealizados})` },
+          { key: "proximos", label: `Próximos (${proximos.length})` },
+          { key: "realizados", label: `Realizados / Passados (${realizados.length})` },
           { key: "todos", label: `Todos (${compromissos.length})` },
         ].map((tab) => (
           <button
             key={tab.key}
             type="button"
             onClick={() => setFiltroStatus(tab.key as typeof filtroStatus)}
-            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+            className={`cursor-pointer rounded-full px-4 py-1.5 text-xs font-semibold transition ${
               filtroStatus === tab.key
                 ? "bg-[#3C5F6E] text-white"
                 : "border border-[#D1D3CB] bg-white text-[#575755] hover:bg-[#EAF2FB]"
@@ -191,6 +211,7 @@ export function AgendaClient({
               const end = new Date(c.fim_em);
               const aluno = c.aluno_id ? alunosMap.get(c.aluno_id) : null;
               const status = c.status || "agendado";
+              const passadoPendente = status === "agendado" && jaPassou(c);
 
               return (
                 <div
@@ -198,7 +219,15 @@ export function AgendaClient({
                   className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#D1D1D1] bg-[#F6F6F6] p-4 transition hover:bg-white hover:shadow-sm"
                 >
                   <div className="flex items-start gap-3.5">
-                    <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-[#1F3F7A] text-white">
+                    <div
+                      className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl text-white ${
+                        status === "realizado"
+                          ? "bg-[#284C3D]"
+                          : passadoPendente
+                          ? "bg-[#916B00]"
+                          : "bg-[#1F3F7A]"
+                      }`}
+                    >
                       <span className="text-[10px] font-bold uppercase">
                         {start.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "")}
                       </span>
@@ -216,10 +245,12 @@ export function AgendaClient({
                               ? "bg-[#E7F7F0] text-[#284C3D]"
                               : status === "cancelado"
                               ? "bg-[#FDEBEB] text-[#A80003]"
+                              : passadoPendente
+                              ? "bg-amber-100 text-amber-900"
                               : "bg-[#EAF2FB] text-[#1F3F7A]"
                           }`}
                         >
-                          {status}
+                          {passadoPendente ? "Passado • Confirmar" : status}
                         </span>
                       </div>
 
@@ -238,7 +269,7 @@ export function AgendaClient({
                         {aluno && (
                           <Link
                             href={`/profissional/criancas/${aluno.id}`}
-                            className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-semibold text-[#152A21] border border-[#D1D3CB] hover:border-[#1F3F7A]"
+                            className="inline-flex items-center gap-1 rounded-full border border-[#D1D3CB] bg-white px-2.5 py-0.5 font-semibold text-[#152A21] hover:border-[#1F3F7A]"
                           >
                             <UserRound className="h-3 w-3" />
                             {aluno.nome}
@@ -255,7 +286,7 @@ export function AgendaClient({
                         <button
                           type="button"
                           onClick={() => atualizarStatus(c.id, "realizado")}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#284C3D] px-3 py-1.5 text-xs font-bold text-white transition hover:opacity-90"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#284C3D] px-3 py-1.5 text-xs font-bold text-white transition hover:opacity-90"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Realizado
@@ -263,7 +294,7 @@ export function AgendaClient({
                         <button
                           type="button"
                           onClick={() => atualizarStatus(c.id, "cancelado")}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#D1D1D1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#575755] hover:bg-rose-50 hover:text-[#D04545]"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#D1D1D1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#575755] hover:bg-rose-50 hover:text-[#D04545]"
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           Cancelar
@@ -274,7 +305,7 @@ export function AgendaClient({
                       <button
                         type="button"
                         onClick={() => atualizarStatus(c.id, "agendado")}
-                        className="rounded-lg border border-[#D1D1D1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#363636] hover:bg-[#F3F3F3]"
+                        className="cursor-pointer rounded-lg border border-[#D1D1D1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#363636] hover:bg-[#F3F3F3]"
                       >
                         Reagendar
                       </button>
@@ -283,7 +314,7 @@ export function AgendaClient({
                       type="button"
                       onClick={() => excluirCompromisso(c.id)}
                       title="Excluir"
-                      className="rounded-lg border border-[#D1D1D1] bg-white p-1.5 text-[#929292] hover:bg-rose-50 hover:text-[#D04545]"
+                      className="cursor-pointer rounded-lg border border-[#D1D1D1] bg-white p-1.5 text-[#929292] hover:bg-rose-50 hover:text-[#D04545]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

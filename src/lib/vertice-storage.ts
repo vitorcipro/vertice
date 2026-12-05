@@ -39,11 +39,12 @@ export async function uploadVerticeAvatar(
 }
 
 /**
- * Faz upload de PDFs ou fotos (provas, atividades BNCC, laudos, pareceres) para o bucket privado
- * `vertice-documentos` (LGPD Art. 14). Retorna o link autenticado `/api/arquivos?path=...`.
+ * Faz upload de PDFs, fotos ou áudios (provas, atividades BNCC, laudos, pareceres, relatos e passeios)
+ * para o bucket privado `vertice-documentos` (LGPD Art. 14).
+ * Retorna o link autenticado `/api/arquivos?path=...`.
  */
 export async function uploadVerticeDocumento(
-  categoria: "atividades" | "provas" | "laudos" | "pareceres",
+  categoria: "atividades" | "provas" | "laudos" | "pareceres" | "relatos" | "audios",
   alunoId: string,
   file: File
 ): Promise<{ secureUrl?: string; storagePath?: string; error?: string }> {

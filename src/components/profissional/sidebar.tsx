@@ -11,6 +11,7 @@ import {
   Calendar,
   Settings,
   LogOut,
+  Sparkles,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { VerticeLogo } from "@/components/vertice-logo";
@@ -38,6 +39,7 @@ export function ProfissionalSidebar({
       badge: validationCount,
     },
     { href: "/profissional/criancas", label: "Crianças", icon: Users },
+    { href: "/profissional/curadoria-ia", label: "Curadoria IA", icon: BookOpen },
     { href: "/profissional/dashboard?aba=bibliotecas", label: "Bibliotecas", icon: BookOpen },
     { href: "/profissional/dashboard?aba=especialistas", label: "Especialistas", icon: Stethoscope },
     { href: "/profissional/dashboard?aba=agenda", label: "Agenda", icon: Calendar },

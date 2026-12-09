@@ -40,6 +40,17 @@ function gerarCodigoConvite(nomeAluno: string): string {
   return `VRT-${prefixo}-${sufixo}`;
 }
 
+function formatarPapelExibicao(papel?: string | null): string {
+  const p = (papel || "").toLowerCase();
+  if (p === "pai") return "Família / Responsável";
+  if (p === "professor") return "Escola";
+  if (p === "aluno") return "Criança";
+  if (p === "profissional_apoio") return "Profissional de Apoio";
+  if (p === "profissional" || p === "profissional_responsavel") return "Profissional Responsável";
+  if (p === "adm" || p === "master") return "Coordenação";
+  return papel || "Participante";
+}
+
 export function AdministracaoClient({
   perfil,
   userEmail,
@@ -105,11 +116,35 @@ export function AdministracaoClient({
     [logsIa]
   );
 
-  function copiarCodigo(id: string, cod: string) {
-    navigator.clipboard?.writeText(cod);
+  async function copiarCodigo(id: string, cod: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(cod);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = cod;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+    } catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = cod;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {}
+    }
     setCopiadoId(id);
     notify(`Código ${cod} copiado!`);
-    setTimeout(() => setCopiadoId(null), 2000);
+    setTimeout(() => setCopiadoId(null), 2500);
   }
 
   async function handleCriarConvite(e: React.FormEvent) {
@@ -418,10 +453,10 @@ export function AdministracaoClient({
                   <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-[#1F3F7A]">
-                        {l.usuario_nome || l.usuario_papel}
+                        {l.usuario_nome || formatarPapelExibicao(l.usuario_papel)}
                       </span>
                       <span className="rounded bg-[#EAF2FB] px-2 py-0.5 text-[10px] font-bold uppercase text-[#1F3F7A]">
-                        {l.usuario_papel}
+                        {formatarPapelExibicao(l.usuario_papel)}
                       </span>
                       {aluno && (
                         <Link

@@ -162,25 +162,38 @@ export function MiniJogoMemoria({
       const novasFeitas = feitasAtuais + 1;
       const pct = Math.min(100, Math.round((novasFeitas / meta) * 100));
 
-      if (!jogo.id.startsWith("cat-")) {
-        await supabase
-          .from("jogos_atribuidos")
-          .update({
-            sessoes_semanais_feitas: novasFeitas,
-            participacao_percentual: pct,
-          })
-          .eq("id", jogo.id);
-      }
+      const { data: rpcJogo, error: rpcJogoErr } = await supabase.rpc(
+        "registrar_partida_jogo_aluno",
+        {
+          p_aluno_id: alunoId,
+          p_jogo_id: jogo.id,
+          p_titulo: jogo.titulo_personalizado,
+          p_descricao: jogo.descricao_cognitiva || "",
+          p_modo_uso: isTempoLivre ? "tempo_livre" : "meta",
+          p_jogadas: tentativas + 1,
+        }
+      );
 
-      await supabase.from("timeline_registros").insert({
-        aluno_id: alunoId,
-        ator_nome: alunoNome,
-        ambiente: "aluno",
-        tipo_evento: isTempoLivre ? "jogo_tempo_livre" : "jogo_concluido",
-        descricao: isTempoLivre
-          ? `Brincou no modo Tempo Livre: "${jogo.titulo_personalizado}" (${tentativas + 1} jogadas, sem pressa).`
-          : `Concluiu sessão da missão "${jogo.titulo_personalizado}" (${novasFeitas}/${meta}).`,
-      });
+      if (rpcJogoErr || !rpcJogo?.ok) {
+        if (!jogo.id.startsWith("cat-")) {
+          await supabase
+            .from("jogos_atribuidos")
+            .update({
+              sessoes_semanais_feitas: novasFeitas,
+              participacao_percentual: pct,
+            })
+            .eq("id", jogo.id);
+        }
+        await supabase.from("timeline_registros").insert({
+          aluno_id: alunoId,
+          ator_nome: alunoNome,
+          ambiente: "aluno",
+          tipo_evento: isTempoLivre ? "jogo_tempo_livre" : "jogo_concluido",
+          descricao: isTempoLivre
+            ? `Brincou no modo Tempo Livre: "${jogo.titulo_personalizado}" (${tentativas + 1} jogadas, sem pressa).`
+            : `Concluiu sessão da missão "${jogo.titulo_personalizado}" (${novasFeitas}/${meta}).`,
+        });
+      }
 
       onCompleted(jogo.id, novasFeitas);
     } catch {
@@ -230,7 +243,9 @@ export function MiniJogoMemoria({
             {isTempoLivre ? "Tempo Livre • Passar Tempo" : "Missão Divertida"}
           </p>
           <h3 className="text-base font-extrabold text-[#1F3F7A]">
-            {jogo.titulo_personalizado}
+            {/quiz/i.test(jogo.titulo_personalizado)
+              ? jogo.titulo_personalizado.replace(/quiz/gi, "Jogo da Memória")
+              : jogo.titulo_personalizado}
           </h3>
           {jogo.descricao_cognitiva && (
             <p className="mt-0.5 text-xs text-[#1F3F7A]/75">{jogo.descricao_cognitiva}</p>

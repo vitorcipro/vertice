@@ -114,6 +114,8 @@ export function PeiBimestralClient({
     atualizado_em?: string;
   } | null>(() => plano?.estudo_caso_ia || null);
   const [gerandoEstudo, setGerandoEstudo] = useState(false);
+  const totalRelatosEstudo = (evidenciasSemana || []).length;
+  const poucosRelatosEstudo = totalRelatosEstudo < 5;
 
   // Rotinas Familiares Opcionais (≠ Metas M- do PEI!)
   const [rotinas, setRotinas] = useState<any[]>(rotinasFamiliares);
@@ -236,10 +238,11 @@ export function PeiBimestralClient({
           studentId: aluno.id,
           role: "profissional",
           message:
-            `Gere um Estudo de Caso objetivo para o PEI bimestral de ${aluno.nome} separado EXATAMENTE em 3 blocos iniciados por:\n` +
-            `SINTESE: (2 a 3 linhas sobre perfil funcional e evolução atual)\n` +
-            `HIPOTESES: (2 a 3 hipóteses de causa para os pontos de travamento ou divergências)\n` +
-            `SUGESTOES: (3 ações práticas coordenadas para escola, família e equipe de apoio)`,
+            `Gere um Estudo de Caso preliminar para o PEI bimestral de ${aluno.nome} separado EXATAMENTE em 3 blocos iniciados por:\n` +
+            `REGRAS CLÍNICAS OBRIGATÓRIAS: Escreva TUDO como hipótese exploratória (use "pode sugerir", "vale investigar se", "hipótese inicial"). NUNCA afirme conclusões fechadas nem atribua termos clínicos definitivos (como afirmar "masking" ou "after-school restraint collapse" como fatos comprovados). Há atualmente ${totalRelatosEstudo} relato(s) registrado(s) na base.${poucosRelatosEstudo ? " Como há menos de 5 relatos, inicie a SINTESE avisando explicitamente que os dados ainda são insuficientes para conclusões clínicas e todas as hipóteses abaixo são iniciais." : ""}\n` +
+            `SINTESE: (2 a 3 linhas objetivas sobre o que foi observado até agora, sem conclusões fechadas)\n` +
+            `HIPOTESES: (2 a 3 hipóteses iniciais a investigar junto à família e à escola — nunca afirmações definitivas)\n` +
+            `SUGESTOES: (3 ações práticas coordenadas e seguras para escola, família e equipe de apoio)`,
         }),
       });
       const data = await res.json();
@@ -711,6 +714,21 @@ export function PeiBimestralClient({
                   : "Gerar Estudo de Caso com IA"}
               </button>
             </div>
+
+            {poucosRelatosEstudo && (
+              <div
+                role="note"
+                className="mt-3 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950"
+              >
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <p>
+                  <strong>Aviso de poucos dados ({totalRelatosEstudo} relato{totalRelatosEstudo === 1 ? "" : "s"} registrado{totalRelatosEstudo === 1 ? "" : "s"}):</strong>{" "}
+                  com menos de 5 relatos na base, o Estudo de Caso traz apenas{" "}
+                  <strong>hipóteses preliminares</strong> para investigação clínica e não substitui
+                  a coleta de novos registros de casa e da escola.
+                </p>
+              </div>
+            )}
 
             {estudoCaso ? (
               <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3 text-xs">

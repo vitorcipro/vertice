@@ -269,6 +269,17 @@ function KpiInfoBadge({ formula, periodo, tendencia }: { formula: string; period
   );
 }
 
+function formatarPapelExibicao(papel?: string | null): string {
+  const p = (papel || "").toLowerCase();
+  if (p === "pai") return "Família / Responsável";
+  if (p === "professor") return "Escola";
+  if (p === "aluno") return "Criança";
+  if (p === "profissional_apoio") return "Profissional de Apoio";
+  if (p === "profissional" || p === "profissional_responsavel") return "Profissional Responsável";
+  if (p === "adm" || p === "master") return "Coordenação";
+  return papel || "Participante";
+}
+
 export function DashboardInteractive({
   professionalName,
   usuarioAtualId = "",
@@ -984,7 +995,7 @@ export function DashboardInteractive({
                           <div className="flex items-center gap-2">
                             <Bell className="h-3.5 w-3.5 text-[#1F3F7A]" />
                             <span className="font-bold text-[#1E1E1E]">
-                              {al.aluno_nome} • {al.origem_nome} ({al.origem_papel})
+                              {al.aluno_nome} • {al.origem_nome} ({formatarPapelExibicao(al.origem_papel)})
                             </span>
                           </div>
                           <span
@@ -1150,7 +1161,7 @@ export function DashboardInteractive({
                         >
                           <div className="mb-1 flex items-center justify-between text-xs">
                             <span className="font-bold text-[#152A21]">
-                              {l.usuario_nome || l.usuario_papel} • {l.aluno_nome}
+                              {l.usuario_nome || formatarPapelExibicao(l.usuario_papel)} ({formatarPapelExibicao(l.usuario_papel)}) • {l.aluno_nome}
                             </span>
                             <span
                               className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${badgeCorRiscoIa(

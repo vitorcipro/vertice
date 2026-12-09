@@ -139,7 +139,7 @@ export function AnamneseClient({
     barreiras: [] as string[],
     interacao_colegas: "",
     estrategias_tentadas: "",
-    possui_aee: "Sim, com sala de AEE e apoio",
+    possui_aee: "",
   });
 
   // C. Formulário Check-in Lúdico — Aluno (4 perguntas)
@@ -268,6 +268,12 @@ export function AnamneseClient({
         `Suporte escolar atual: ${prof.possui_aee}.`,
       ];
 
+      if (!prof.possui_aee.trim()) {
+        setErro("Selecione uma opção na pergunta 5 (Suporte de AEE na escola) antes de salvar.");
+        setSalvando(false);
+        return;
+      }
+
       const { error: insErr } = await supabase.from("anamneses_iniciais").insert({
         tipo: "professor_escola",
         usuario_id: usuarioId,
@@ -376,14 +382,9 @@ export function AnamneseClient({
     : "/login";
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-[#152033] text-[#1F3F7A] sm:p-6">
-      <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-[#EAF2FB] sm:h-[812px] sm:max-w-[395px] sm:rounded-[44px] sm:border-[10px] sm:border-[#0E1522] sm:shadow-2xl">
-        {/* Status bar no simulador desktop */}
-        <div className="hidden h-9 shrink-0 items-center justify-between bg-[#1F3F7A] px-6 text-[11px] font-bold text-white sm:flex">
-          <span>14:58</span>
-          <div className="h-4 w-24 rounded-full bg-black/80" />
-          <span>5G • 94%</span>
-        </div>
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-[#EAF2FB] text-[#1F3F7A] sm:p-4">
+      <div className="relative flex min-h-dvh w-full max-w-2xl flex-col overflow-hidden bg-[#EAF2FB] sm:min-h-[calc(100dvh-2rem)] sm:rounded-3xl sm:border sm:border-[#5A94D4]/25 sm:shadow-xl">
+        
 
         {/* Cabeçalho nativo do App (Pais | Escola | Aluno) */}
         <header
@@ -903,8 +904,9 @@ export function AnamneseClient({
                       Foco prático em sala de aula, acessibilidade curricular (DUA) e AEE — sem exigir laudo médico.
                     </p>
                     <div>
-                      <label className="mb-1 block font-extrabold text-[#1F3F7A]">Estudante *</label>
+                      <label htmlFor="triagem-estudante" className="mb-1 block font-extrabold text-[#1F3F7A]">Estudante *</label>
                       <input
+                        id="triagem-estudante"
                         required
                         value={prof.nome_crianca}
                         onChange={(e) => setProf({ ...prof, nome_crianca: e.target.value })}
@@ -934,6 +936,7 @@ export function AnamneseClient({
                           <button
                             key={b}
                             type="button"
+                            aria-pressed={prof.barreiras.includes(b)}
                             onClick={() => setProf({ ...prof, barreiras: toggleArr(prof.barreiras, b) })}
                             className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold ${
                               prof.barreiras.includes(b)
@@ -977,14 +980,18 @@ export function AnamneseClient({
                         5. Suporte de AEE na escola:
                       </label>
                       <select
+                        id="triagem-possui-aee"
+                        required
+                        aria-label="Suporte de AEE na escola"
                         value={prof.possui_aee}
                         onChange={(e) => setProf({ ...prof, possui_aee: e.target.value })}
                         className="w-full rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2 font-semibold"
                       >
-                        <option>Sim, com sala de AEE e apoio</option>
-                        <option>Sim, apenas sala de AEE (contraturno)</option>
-                        <option>Apenas mediador / estagiário em sala</option>
-                        <option>Ainda não possui suporte formal de AEE</option>
+                        <option value="">Selecione uma opção...</option>
+                        <option value="Sim, com sala de AEE e apoio">Sim, com sala de AEE e apoio</option>
+                        <option value="Sim, apenas sala de AEE (contraturno)">Sim, apenas sala de AEE (contraturno)</option>
+                        <option value="Apenas mediador / estagiário em sala">Apenas mediador / estagiário em sala</option>
+                        <option value="Ainda não possui suporte formal de AEE">Ainda não possui suporte formal de AEE</option>
                       </select>
                     </div>
                   </section>

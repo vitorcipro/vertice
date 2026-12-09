@@ -1,6 +1,19 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 
+export const runtime = "nodejs";
+export const maxDuration = 30;
+
+interface CacheEntry {
+  bytes: Uint8Array;
+  contentType: string;
+  ts: number;
+}
+
+const TTS_CACHE = new Map<string, CacheEntry>();
+const MAX_CACHE_ITEMS = 80;
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
 function limparTextoParaFala(raw: string): string {
   return (raw || "")
     .replace(/\\r\\n/g, "\n")
@@ -56,6 +69,18 @@ function extrairSampleRate(mimeType: string): number {
   return 24000;
 }
 
+function salvarNoCache(key: string, bytes: Uint8Array, contentType: string) {
+  if (TTS_CACHE.size >= MAX_CACHE_ITEMS) {
+    const oldestKey = TTS_CACHE.keys().next().value;
+    if (oldestKey) TTS_CACHE.delete(oldestKey);
+  }
+  TTS_CACHE.set(key, { bytes, contentType, ts: Date.now() });
+}
+
+function dormir(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function POST(request: Request) {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -73,19 +98,32 @@ export async function POST(request: Request) {
     }
 
     const voiceName = String(body?.voice || "Aoede");
+    const cacheKey = `${voiceName}|${style}|${cleanText}`;
+    const cached = TTS_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+      return new Response(new Uint8Array(cached.bytes), {
+        status: 200,
+        headers: {
+          "Content-Type": cached.contentType,
+          "Cache-Control": "private, max-age=3600",
+          "X-TTS-Source": "cache",
+        },
+      });
+    }
+
     const prompt =
       style === "caa"
         ? `Fale em português brasileiro de forma muito clara, calma, gentil e natural, sem pressa: ${cleanText}`
-        : `Leia o texto a seguir em português brasileiro com uma voz calorosa, acolhedora, calma e expressiva, como uma educadora gentil contando algo para uma criança, respeitando pausas naturais: ${cleanText}`;
+        : `Leia o texto a seguir em português brasileiro com uma voz calorosa, acolhedora, calma e expressiva, como uma educadora gentil falando com uma criança, respeitando pausas naturais: ${cleanText}`;
 
     const ai = new GoogleGenAI({ apiKey });
-    const modelsToTry = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"];
+    const modelName = "gemini-2.5-flash-preview-tts";
 
     let audioBase64 = "";
     let audioMime = "audio/L16;codec=pcm;rate=24000";
     let lastErr: unknown = null;
 
-    for (const modelName of modelsToTry) {
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
       try {
         const res = await ai.models.generateContent({
           model: modelName,
@@ -113,11 +151,14 @@ export async function POST(request: Request) {
         if (audioBase64) break;
       } catch (err) {
         lastErr = err;
+        if (tentativa === 0) {
+          await dormir(1200);
+        }
       }
     }
 
     if (!audioBase64) {
-      console.error("Falha Gemini TTS:", lastErr);
+      console.error("Falha Gemini TTS (model=%s):", modelName, lastErr);
       return NextResponse.json(
         { error: "Voz neural temporariamente indisponível." },
         { status: 503 }
@@ -134,20 +175,27 @@ export async function POST(request: Request) {
       wavBuffer.set(header, 0);
       wavBuffer.set(rawBytes, header.length);
 
+      salvarNoCache(cacheKey, wavBuffer, "audio/wav");
+
       return new Response(wavBuffer, {
         status: 200,
         headers: {
           "Content-Type": "audio/wav",
           "Cache-Control": "private, max-age=3600",
+          "X-TTS-Source": "gemini",
         },
       });
     }
 
-    return new Response(rawBytes, {
+    const finalBytes = new Uint8Array(rawBytes);
+    salvarNoCache(cacheKey, finalBytes, audioMime);
+
+    return new Response(finalBytes, {
       status: 200,
       headers: {
         "Content-Type": audioMime,
         "Cache-Control": "private, max-age=3600",
+        "X-TTS-Source": "gemini",
       },
     });
   } catch (err) {

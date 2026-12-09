@@ -195,11 +195,22 @@ export function SolicitarProfissionalAnamnese({
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(codigoFam);
-                    setCopiado(true);
-                    setTimeout(() => setCopiado(false), 2000);
-                  } catch {}
+                  } catch {
+                    try {
+                      const ta = document.createElement("textarea");
+                      ta.value = codigoFam;
+                      ta.style.position = "fixed";
+                      ta.style.opacity = "0";
+                      document.body.appendChild(ta);
+                      ta.select();
+                      document.execCommand("copy");
+                      document.body.removeChild(ta);
+                    } catch {}
+                  }
+                  setCopiado(true);
+                  setTimeout(() => setCopiado(false), 2500);
                 }}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#1F3F7A] px-2.5 py-1.5 text-[10px] font-extrabold text-white"
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-extrabold text-white transition ${copiado ? "bg-emerald-600" : "bg-[#1F3F7A]"}`}
               >
                 {copiado ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                 {copiado ? "Copiado" : "Copiar"}

@@ -142,13 +142,26 @@ export function CodigoVinculoFamilia({
 
   async function handleCopiar(cod: string) {
     try {
-      await navigator.clipboard.writeText(cod);
-      setCopiado(true);
-      avisar(`Código ${cod} copiado!`);
-      setTimeout(() => setCopiado(false), 2200);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(cod);
+      } else {
+        throw new Error("no-clipboard");
+      }
     } catch {
-      avisar(`Código: ${cod}`);
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = cod;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {}
     }
+    setCopiado(true);
+    avisar(`Código ${cod} copiado!`);
+    setTimeout(() => setCopiado(false), 2500);
   }
 
   async function handleSolicitarProfissional(e: React.FormEvent) {
@@ -271,7 +284,7 @@ export function CodigoVinculoFamilia({
                 <button
                   type="button"
                   onClick={() => handleCopiar(codigoGerado)}
-                  className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg bg-[#1F3F7A] py-2 text-[10px] font-extrabold text-white"
+                  className={`flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg py-2 text-[10px] font-extrabold text-white transition ${copiado ? "bg-emerald-600" : "bg-[#1F3F7A]"}`}
                 >
                   {copiado ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   {copiado ? "Copiado!" : "Copiar código"}

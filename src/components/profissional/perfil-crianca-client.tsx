@@ -69,6 +69,17 @@ const SUPORTE_LABELS: Record<string, string> = {
   em_definicao: "Em definição",
 };
 
+function formatarPapelExibicao(papel?: string | null): string {
+  const p = (papel || "").toLowerCase();
+  if (p === "pai") return "Família / Responsável";
+  if (p === "professor") return "Escola";
+  if (p === "aluno") return "Criança";
+  if (p === "profissional_apoio") return "Profissional de Apoio";
+  if (p === "profissional" || p === "profissional_responsavel") return "Profissional Responsável";
+  if (p === "adm" || p === "master") return "Coordenação";
+  return papel || "Participante";
+}
+
 export function PerfilCriancaClient({
   aluno,
   planoAtual,
@@ -92,6 +103,11 @@ export function PerfilCriancaClient({
   const initialAba = (["logs", "relatos", "atividades", "jogos", "registros"].includes(abaParam || "")
     ? abaParam
     : "relatos") as "logs" | "relatos" | "atividades" | "jogos" | "registros";
+  const partidasJogosTimeline = (timeline || []).filter(
+    (t) => t.tipo_evento === "jogo_concluido" || t.tipo_evento === "jogo_tempo_livre"
+  );
+  const totalJogosAba =
+    jogosAtribuidos.length > 0 ? jogosAtribuidos.length : partidasJogosTimeline.length;
   const [abaAtiva, setAbaAtiva] = useState<"logs" | "relatos" | "atividades" | "jogos" | "registros">(initialAba);
   const [subAbaAtiv, setSubAbaAtiv] = useState<"rotina" | "bncc">(subParam === "bncc" ? "bncc" : "rotina");
   const [modalRelatorioEsp, setModalRelatorioEsp] = useState<any | null>(null);
@@ -839,7 +855,7 @@ export function PerfilCriancaClient({
                 { key: "logs", label: `Logs IA Pais/Escola (${logsIa.length})` },
                 { key: "relatos", label: `Relatos (${relatos.length})` },
                 { key: "atividades", label: `Atividades e Metas (${metas.length + bncc.length})` },
-                { key: "jogos", label: `Jogos (${jogosAtribuidos.length})` },
+                { key: "jogos", label: `Jogos (${totalJogosAba})` },
                 { key: "registros", label: `Linha do Tempo (${timeline.length})` },
               ].map((tab) => (
                 <button
@@ -870,7 +886,7 @@ export function PerfilCriancaClient({
                     <div key={l.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                       <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-bold text-[#1B4965]">
-                          {l.usuario_nome || l.usuario_papel} ({l.usuario_papel})
+                          {l.usuario_nome || formatarPapelExibicao(l.usuario_papel)} ({formatarPapelExibicao(l.usuario_papel)})
                         </span>
                         <div className="flex items-center gap-2">
                           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
@@ -1137,10 +1153,27 @@ export function PerfilCriancaClient({
                   </button>
                 </div>
 
-                {jogosAtribuidos.length === 0 ? (
+                {jogosAtribuidos.length === 0 && partidasJogosTimeline.length === 0 ? (
                   <p className="py-6 text-center text-sm text-slate-400">
-                    Nenhum jogo atribuído ainda.
+                    Nenhum jogo atribuído ou jogado ainda.
                   </p>
+                ) : jogosAtribuidos.length === 0 ? (
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-semibold text-slate-600">
+                      Partidas registradas no Espaço do Aluno ({partidasJogosTimeline.length}):
+                    </p>
+                    {partidasJogosTimeline.map((pt) => (
+                      <div key={pt.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
+                        <p className="font-bold text-[#1B4965]">{pt.descricao}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {pt.ator_nome || aluno.nome} •{" "}
+                          {pt.ocorrido_em
+                            ? new Date(pt.ocorrido_em).toLocaleString("pt-BR")
+                            : "Recente"}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   jogosAtribuidos.map((j) => {
                     const cfg = j.config_calibragem || {};
@@ -1400,7 +1433,7 @@ export function PerfilCriancaClient({
 
       {/* MODAL 1: EDITAR PERFIL COMPLETO */}
       {modalEditar && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-lg font-bold text-[#1B4965]">Editar Perfil — {aluno.nome}</h2>
@@ -1598,7 +1631,7 @@ export function PerfilCriancaClient({
 
       {/* MODAL 2: INSERIR RELATO */}
       {modalRelato && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-lg font-bold text-[#1B4965]">Inserir Novo Relato</h2>
@@ -1684,7 +1717,7 @@ export function PerfilCriancaClient({
 
       {/* MODAL 3: ATRIBUIR NOVA META (SEMANAL -> PLANO BIMESTRAL) */}
       {modalMeta && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -1846,7 +1879,7 @@ export function PerfilCriancaClient({
 
       {/* MODAL 4: ATRIBUIR JOGO CALIBRADO (DOS 24 DO CATÁLOGO) */}
       {modalJogo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-lg font-bold text-[#1B4965]">Atribuir Jogo Calibrado</h2>
@@ -1965,7 +1998,7 @@ export function PerfilCriancaClient({
 
       {/* MODAL 5: VER RELATÓRIO DE ESPECIALISTA */}
       {modalRelatorioEsp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
               <div>
@@ -2007,7 +2040,7 @@ export function PerfilCriancaClient({
 
       {/* MODAL 6: RESOLVER DIVERGÊNCIA */}
       {divParaResolver && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2.5">
               <div>
@@ -2085,7 +2118,7 @@ export function PerfilCriancaClient({
       )}
       {/* MODAL 7: VINCULAR PROFISSIONAL PARCEIRO */}
       {modalVincularProf && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>

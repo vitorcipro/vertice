@@ -119,6 +119,12 @@ export function PranchaCaa({
         tipo_evento: "pedido_caa",
         descricao: `[Prancha CAA] ${falaCompleta}`,
       });
+      await supabase.rpc("registrar_alerta_caa", {
+        p_aluno_id: alunoId,
+        p_aluno_nome: alunoNome,
+        p_resumo_pictogramas: texto,
+        p_fala_completa: falaCompleta,
+      });
       setEnviadoOk(true);
       onAvisoRegistrado?.(`Pedido enviado: ${texto}`);
     } catch {

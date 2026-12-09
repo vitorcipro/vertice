@@ -16,6 +16,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
+import { VerticeMarkdown } from "@/components/vertice-markdown";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface CuradoriaProps {
@@ -134,7 +135,7 @@ export function CuradoriaIaClient({
       publico_alvo: ["pai", "professor", "aluno"].includes(fb.papel) ? fb.papel : "todos",
       palavras_chave: "rotina, pausa, apoio",
       padrao_observado: "Padrão anonimizado (remova qualquer nome ou dado pessoal antes de salvar).",
-      orientacao_validada: (fb.correcao_profissional || fb.resposta_ia || "").slice(0, 500),
+      orientacao_validada: (fb.correcao_profissional || fb.resposta_ia || "").replace(/\*\*/g, "").slice(0, 500),
     });
     setAba("rag");
     notify("Preenchido na aba Base Curada (RAG) — revise para garantir 100% anonimato!");
@@ -343,15 +344,16 @@ export function CuradoriaIaClient({
                     <strong>Pergunta:</strong> {fb.pergunta_usuario}
                   </p>
                 )}
-                <p className="rounded-lg bg-white p-2.5 text-slate-700 border border-slate-200">
-                  <strong>Resposta da IA:</strong> {fb.resposta_ia.slice(0, 320)}
-                  {fb.resposta_ia.length > 320 ? "..." : ""}
-                </p>
+                <div className="rounded-lg bg-white p-2.5 text-slate-700 border border-slate-200">
+                  <p className="mb-1 text-[11px] font-bold text-[#1F3F7A]">Resposta da IA:</p>
+                  <VerticeMarkdown content={fb.resposta_ia.slice(0, 420) + (fb.resposta_ia.length > 420 ? "..." : "")} />
+                </div>
 
                 {fb.correcao_profissional && (
-                  <p className="rounded-lg bg-emerald-50 p-2.5 text-emerald-900 border border-emerald-200">
-                    <strong>Correção Clínica (na Memória Viva):</strong> {fb.correcao_profissional}
-                  </p>
+                  <div className="rounded-lg bg-emerald-50 p-2.5 text-emerald-900 border border-emerald-200">
+                    <p className="mb-1 text-[11px] font-bold text-emerald-800">Correção Clínica (na Memória Viva):</p>
+                    <VerticeMarkdown content={fb.correcao_profissional} />
+                  </div>
                 )}
 
                 {correcaoId === fb.id ? (
@@ -492,7 +494,7 @@ export function CuradoriaIaClient({
                     </span>
                     <span className="text-[10px] text-slate-400">Origem: {m.origem}</span>
                   </div>
-                  <p className="mt-1 text-slate-700">{m.resumo}</p>
+                  <div className="mt-1 text-slate-700"><VerticeMarkdown content={m.resumo || ""} /></div>
                 </div>
                 <button
                   type="button"
@@ -597,7 +599,7 @@ export function CuradoriaIaClient({
                     {r.categoria} • {r.publico_alvo}
                   </span>
                 </div>
-                <p className="text-slate-700">{r.orientacao_validada}</p>
+                <div className="text-slate-700"><VerticeMarkdown content={r.orientacao_validada || ""} /></div>
                 {Array.isArray(r.palavras_chave) && r.palavras_chave.length > 0 && (
                   <p className="text-[10px] text-slate-500">
                     Gatilhos RAG: {r.palavras_chave.join(", ")}

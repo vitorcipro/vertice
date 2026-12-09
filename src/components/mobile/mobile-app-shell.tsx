@@ -360,6 +360,13 @@ export function MobileAppShell({
   const [modalPinSaida, setModalPinSaida] = useState(false);
   const [pinSaidaDigitado, setPinSaidaDigitado] = useState("");
   const [erroPinSaida, setErroPinSaida] = useState<string | null>(null);
+  const [pinSaidaBloqueado, setPinSaidaBloqueado] = useState(false);
+  const [verificandoPinSaida, setVerificandoPinSaida] = useState(false);
+  const [modalTrocarPinPais, setModalTrocarPinPais] = useState(false);
+  const [pinObrigatorioModoAluno, setPinObrigatorioModoAluno] = useState(false);
+  const [pinAtualPais, setPinAtualPais] = useState("");
+  const [erroPinPais, setErroPinPais] = useState<string | null>(null);
+  const [salvandoPinPais, setSalvandoPinPais] = useState(false);
 
   // Configuração da modalidade de senha do Aluno (Figuras / PIN / Senha texto)
   const [modalConfigSenhaAluno, setModalConfigSenhaAluno] = useState(false);
@@ -367,7 +374,7 @@ export function MobileAppShell({
   const [novasFiguras, setNovasFiguras] = useState<string[]>([]);
   const [novoPinAluno, setNovoPinAluno] = useState("");
   const [novaSenhaTexto, setNovaSenhaTexto] = useState("");
-  const [novoPinPais, setNovoPinPais] = useState("2026");
+  const [novoPinPais, setNovoPinPais] = useState("");
   const [salvandoSenhaAluno, setSalvandoSenhaAluno] = useState(false);
   const [erroSenhaAluno, setErroSenhaAluno] = useState<string | null>(null);
 
@@ -416,7 +423,30 @@ export function MobileAppShell({
   const [escolaAlunoExpandidoId, setEscolaAlunoExpandidoId] = useState<string | null>(
     alunos[0]?.id || null
   );
-  const [escolaCheckinsHoje, setEscolaCheckinsHoje] = useState<Record<string, string[]>>({});
+  const [escolaCheckinsHoje, setEscolaCheckinsHoje] = useState<Record<string, string[]>>(() => {
+    const hojeKey = new Date().toLocaleDateString("pt-BR");
+    const inicial: Record<string, string[]> = {};
+    for (const r of relatos || []) {
+      if (!r?.aluno_id) continue;
+      const orig = String(r.origem || "").toLowerCase();
+      if (orig !== "escola" && orig !== "professor" && orig !== "aee") continue;
+      const dataRel = r.ocorrido_em
+        ? new Date(r.ocorrido_em).toLocaleDateString("pt-BR")
+        : "";
+      if (dataRel !== hojeKey) continue;
+      const desc = String(r.descricao || "");
+      const list = inicial[r.aluno_id] || [];
+      const addTag = (t: string) => {
+        if (!list.includes(t)) list.push(t);
+      };
+      if (/presen[çc]a confirmada|presente/i.test(desc)) addTag("Presente");
+      if (/comportou bem/i.test(desc)) addTag("Comportou bem");
+      if (r.sentimento === "alerta" || /crise/i.test(desc)) addTag("Crise registrada");
+      else if (/precisou de apoio|apoio/i.test(desc)) addTag("Apoio registrado");
+      if (list.length > 0) inicial[r.aluno_id] = list;
+    }
+    return inicial;
+  });
   const [escolaSheetRelato, setEscolaSheetRelato] = useState<{
     aluno: any;
     humor: "positivo" | "neutro" | "alerta";
@@ -503,14 +533,20 @@ export function MobileAppShell({
       .then((r) => (r.ok ? r.json() : { messages: [] }))
       .then((data) => {
         if (!cancelado && Array.isArray(data.messages)) {
-          setChatHistory(
-            data.messages.map((m: any) => ({
-              id: m.id,
-              from: m.from === "user" ? "user" : "ia",
-              text: m.text || "",
-              riskLevel: m.riskLevel || "verde",
-            }))
-          );
+          const mapped = data.messages.map((m: any) => ({
+            id: m.id,
+            from: m.from === "user" ? "user" : "ia",
+            text: m.text || "",
+            riskLevel: m.riskLevel || "verde",
+          }));
+          setChatHistory(mapped);
+          const fbsRestaurados: Record<number, "funcionou" | "nao_funcionou"> = {};
+          data.messages.forEach((m: any, i: number) => {
+            if (m.feedback === "funcionou" || m.feedback === "nao_funcionou") {
+              fbsRestaurados[i] = m.feedback;
+            }
+          });
+          setFeedbacksDados(fbsRestaurados);
         }
       })
       .catch(() => {})
@@ -1389,19 +1425,114 @@ export function MobileAppShell({
     return "apoio";
   }
 
-  function handleConfirmarPinSaida(pinDigitado: string) {
-    const pinEsperado = (alunoAtual?.pin_saida_pais || "2026").trim();
-    if (pinDigitado === pinEsperado) {
-      setModoAlunoTravadoPais(false);
-      setModalPinSaida(false);
+  async function handleConfirmarPinSaida(pinDigitado: string) {
+    if (!alunoAtual || verificandoPinSaida) return;
+    if (pinSaidaBloqueado) {
+      setErroPinSaida("Bloqueado após 5 tentativas incorretas. Aguarde 15 minutos para tentar novamente.");
       setPinSaidaDigitado("");
-      setErroPinSaida(null);
-      setRole("pai");
-      setJogoAtivo(null);
-      notify("Voltando para o Espaço da Família!");
-    } else {
-      setErroPinSaida("PIN incorreto. Tente novamente.");
-      setPinSaidaDigitado("");
+      return;
+    }
+
+    setVerificandoPinSaida(true);
+    setErroPinSaida(null);
+    try {
+      const supabase = createVerticeBrowserClient();
+      const { data, error } = await supabase.rpc("verificar_pin_saida_pais", {
+        p_aluno_id: alunoAtual.id,
+        p_pin: pinDigitado,
+      });
+
+      if (error) {
+        setErroPinSaida("Não foi possível verificar o PIN agora. Tente novamente.");
+        setPinSaidaDigitado("");
+        return;
+      }
+
+      if (data?.bloqueado) {
+        setPinSaidaBloqueado(true);
+        setErroPinSaida(
+          data.erro || "Bloqueado após 5 tentativas incorretas. Aguarde 15 minutos para tentar novamente."
+        );
+        setPinSaidaDigitado("");
+        return;
+      }
+
+      if (data?.ok) {
+        setPinSaidaBloqueado(false);
+        setModoAlunoTravadoPais(false);
+        setModalPinSaida(false);
+        setPinSaidaDigitado("");
+        setErroPinSaida(null);
+        setRole("pai");
+        setJogoAtivo(null);
+        notify("Voltando para o Espaço da Família!");
+      } else {
+        setErroPinSaida(data?.erro || "PIN incorreto. Tente novamente.");
+        setPinSaidaDigitado("");
+      }
+    } finally {
+      setVerificandoPinSaida(false);
+    }
+  }
+
+  async function handleSalvarPinPais(e: React.FormEvent) {
+    e.preventDefault();
+    if (!alunoAtual || salvandoPinPais) return;
+    setErroPinPais(null);
+
+    const precisaAtual = alunoAtual.pin_saida_pais === "__PERSONALIZADO__";
+    if (precisaAtual && pinAtualPais.trim().length !== 4) {
+      setErroPinPais("Digite o PIN atual de 4 números da família.");
+      return;
+    }
+    if (novoPinPais.trim().length !== 4) {
+      setErroPinPais("O novo PIN deve conter exatamente 4 números.");
+      return;
+    }
+    if (["2026", "0000", "1234", "1111"].includes(novoPinPais.trim())) {
+      setErroPinPais("Escolha um PIN pessoal seguro (evite 2026, 1234 ou números repetidos).");
+      return;
+    }
+
+    setSalvandoPinPais(true);
+    try {
+      const supabase = createVerticeBrowserClient();
+      const { data, error } = await supabase.rpc("atualizar_pin_saida_pais", {
+        p_aluno_id: alunoAtual.id,
+        p_pin_atual: precisaAtual ? pinAtualPais.trim() : "",
+        p_novo_pin: novoPinPais.trim(),
+      });
+
+      if (error || !data?.ok) {
+        setErroPinPais(data?.erro || error?.message || "Não foi possível salvar o PIN agora.");
+        return;
+      }
+
+      setAlunosLocais((prev) =>
+        prev.map((a) =>
+          a.id === alunoAtual.id ? { ...a, pin_saida_pais: "__PERSONALIZADO__" } : a
+        )
+      );
+      setPinAtualPais("");
+      setNovoPinPais("");
+      setErroPinPais(null);
+      setPinSaidaBloqueado(false);
+      const entrarDepois = pinObrigatorioModoAluno;
+      setPinObrigatorioModoAluno(false);
+      setModalTrocarPinPais(false);
+
+      if (entrarDepois) {
+        setModoAlunoTravadoPais(true);
+        setRole("aluno");
+        setAlunoTab("missoes");
+        setJogoAtivo(null);
+        notify("PIN pessoal salvo! Modo Aluno ativado com trava de segurança.");
+      } else {
+        notify("PIN da família atualizado com sucesso!");
+      }
+      router.refresh();
+    } finally {
+      setSalvandoPinPais(false);
     }
   }
 
@@ -1434,10 +1565,7 @@ export function MobileAppShell({
       valorBruto = cleanTxt;
     }
 
-    if (userTipo !== "aluno" && novoPinPais.trim().length !== 4) {
-      setErroSenhaAluno("O PIN dos pais para sair do Modo Aluno deve ter 4 números.");
-      return;
-    }
+    
 
     setSalvandoSenhaAluno(true);
 
@@ -1451,7 +1579,7 @@ export function MobileAppShell({
           p_aluno_id: alunoAtual.id,
           p_modo_senha: novaModSenha,
           p_segredo_formatado: segredoFormatado,
-          p_pin_saida: userTipo !== "aluno" ? novoPinPais.trim() : null,
+          p_pin_saida: null,
         }
       );
 
@@ -1749,19 +1877,8 @@ export function MobileAppShell({
         {/* ====================================================================
             MOLDURA DO CELULAR (395px x 812px) — PALETA OFICIAL DA MARCA
            ==================================================================== */}
-        <div className="relative flex h-[812px] w-full max-w-[395px] flex-col overflow-hidden rounded-[44px] border-[10px] border-[#0E1522] bg-[#EAF2FB] shadow-2xl">
-          {/* Status Bar */}
-          <div
-            className={`flex h-9 shrink-0 items-center justify-between px-6 text-[11px] font-bold ${
-              screen === "splash" || screen === "login"
-                ? "bg-[#EAF2FB] text-[#1F3F7A]"
-                : "bg-[#1F3F7A] text-white"
-            }`}
-          >
-            <span>14:58</span>
-            <div className="h-4 w-24 rounded-full bg-black/80" />
-            <span>5G • 94%</span>
-          </div>
+        <div className="relative flex h-dvh w-full max-w-2xl flex-1 flex-col overflow-hidden bg-[#EAF2FB] sm:my-4 sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:border sm:border-[#5A94D4]/25 sm:shadow-xl">
+          
 
           {/* ==================================================================
               SPLASH SCREEN
@@ -1926,7 +2043,7 @@ export function MobileAppShell({
                               type="button"
                               onClick={() => {
                                 setNovaModSenha((alunoAtual?.modo_senha_aluno as ModoSenhaAluno) || "figuras");
-                                setNovoPinPais(alunoAtual?.pin_saida_pais || "2026");
+                                setNovoPinPais("");
                                 setModalConfigSenhaAluno(true);
                               }}
                               title="Minha senha (Figuras / PIN)"
@@ -2389,10 +2506,11 @@ export function MobileAppShell({
                                           },
                                         })
                                       }
-                                      className="mt-3 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#1F3F7A]/25 bg-[#EAF2FB] py-2.5 text-xs font-extrabold text-[#1F3F7A]"
+                                      aria-label={`Jogar ${bj.titulo} sem compromisso`}
+                                      className="mt-3 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#1F3F7A]/25 bg-[#EAF2FB] px-3 py-2.5 text-xs font-extrabold text-[#1F3F7A]"
                                     >
-                                      <Play className="h-3.5 w-3.5 fill-current" />
-                                      Jogar sem compromisso
+                                      <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
+                                      <span className="truncate">Jogar: {bj.titulo}</span>
                                     </button>
                                   )}
                                 </div>
@@ -2613,8 +2731,10 @@ export function MobileAppShell({
                           </div>
                           <button
                             type="button"
+                            title="Sair da conta"
+                            aria-label="Sair da conta"
                             onClick={() => (isMaster ? setScreen("login") : handleSignOut())}
-                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white"
+                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
                           >
                             <LogOut className="h-4 w-4" />
                           </button>
@@ -3544,12 +3664,14 @@ export function MobileAppShell({
                                 <div className="flex shrink-0 items-center gap-1.5">
                                   <button
                                     type="button"
-                                    title="Configurar senha do aluno e PIN dos pais"
+                                    title="Alterar PIN da família"
+                                    aria-label="Alterar PIN da família"
                                     onClick={() => {
-                                      setNovaModSenha((alunoAtual?.modo_senha_aluno as ModoSenhaAluno) || "figuras");
-                                      setNovoPinPais(alunoAtual?.pin_saida_pais || "2026");
-                                      setErroSenhaAluno(null);
-                                      setModalConfigSenhaAluno(true);
+                                      setPinAtualPais("");
+                                      setNovoPinPais("");
+                                      setErroPinPais(null);
+                                      setPinObrigatorioModoAluno(false);
+                                      setModalTrocarPinPais(true);
                                     }}
                                     className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#5A94D4]/35 bg-[#EAF2FB] text-[#1F3F7A] hover:bg-white"
                                   >
@@ -3558,11 +3680,24 @@ export function MobileAppShell({
                                   <button
                                     type="button"
                                     onClick={() => {
+                                      const pinAindaPadrao =
+                                        !alunoAtual.pin_saida_pais ||
+                                        alunoAtual.pin_saida_pais === "2026" ||
+                                        alunoAtual.pin_saida_pais === "__PADRAO__";
+                                      if (pinAindaPadrao) {
+                                        setPinAtualPais("");
+                                        setNovoPinPais("");
+                                        setErroPinPais(null);
+                                        setPinObrigatorioModoAluno(true);
+                                        setModalTrocarPinPais(true);
+                                        return;
+                                      }
                                       setModoAlunoTravadoPais(true);
+                                      setPinSaidaBloqueado(false);
                                       setRole("aluno");
                                       setAlunoTab("missoes");
                                       setJogoAtivo(null);
-                                      notify(`Modo Aluno ativado! PIN para sair: ${alunoAtual.pin_saida_pais || "2026"}`);
+                                      notify("Modo Aluno ativado! Use o cadeado no topo para voltar ao espaço da família.");
                                     }}
                                     className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-[#5A94D4] px-3 py-2 text-[10px] font-extrabold text-white shadow-2xs"
                                   >
@@ -4807,7 +4942,7 @@ export function MobileAppShell({
                                         className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#5A94D4]/35 bg-[#EAF2FB]/45 py-1.5 text-[10px] font-extrabold text-[#1F3F7A] transition hover:bg-[#EAF2FB]"
                                       >
                                         <ClipboardList className="h-3 w-3 text-[#5A94D4]" />
-                                        Responder Triagem / Observa??es
+                                        Responder Triagem / Observações
                                       </Link>
                                     </div>
                                   );
@@ -5237,11 +5372,110 @@ export function MobileAppShell({
                     </div>
                   )}
 
+                  {modalTrocarPinPais && alunoAtual && role === "pai" && (
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Configurar PIN da família"
+                      className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-4"
+                    >
+                      <div className="w-full rounded-3xl bg-white p-5 shadow-2xl">
+                        <div className="mb-2 flex items-center justify-between">
+                          <h4 className="text-sm font-extrabold text-[#1F3F7A]">
+                            {pinObrigatorioModoAluno
+                              ? "Crie o PIN da Família (1º uso)"
+                              : "Alterar PIN da Família"}
+                          </h4>
+                          <button
+                            type="button"
+                            aria-label="Fechar janela"
+                            onClick={() => {
+                              setModalTrocarPinPais(false);
+                              setPinObrigatorioModoAluno(false);
+                            }}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[#EAF2FB] text-[#1F3F7A]"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        <p className="text-[11px] leading-snug text-[#1F3F7A]/75">
+                          {pinObrigatorioModoAluno
+                            ? "Antes de entregar o celular no Modo Aluno, defina um PIN pessoal de 4 dígitos (diferente do padrão) para impedir que a criança saia sem autorização."
+                            : "Este PIN protege a saída do Modo Aluno. Nunca é exibido no espaço da criança."}
+                        </p>
+
+                        <form onSubmit={handleSalvarPinPais} className="mt-3 space-y-2.5 text-xs">
+                          {alunoAtual.pin_saida_pais === "__PERSONALIZADO__" && (
+                            <div>
+                              <label className="mb-1 block text-[11px] font-extrabold text-[#1F3F7A]">
+                                PIN atual da família (4 dígitos):
+                              </label>
+                              <input
+                                type="password"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                maxLength={4}
+                                required
+                                value={pinAtualPais}
+                                onChange={(e) =>
+                                  setPinAtualPais(e.target.value.replace(/\D/g, "").slice(0, 4))
+                                }
+                                placeholder="••••"
+                                className="h-10 w-full rounded-xl border border-[#5A94D4]/40 px-3 text-center font-mono text-base font-extrabold tracking-widest text-[#1F3F7A]"
+                              />
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="mb-1 block text-[11px] font-extrabold text-[#1F3F7A]">
+                              Novo PIN pessoal (4 números):
+                            </label>
+                            <input
+                              type="password"
+                              inputMode="numeric"
+                              autoComplete="new-password"
+                              maxLength={4}
+                              required
+                              value={novoPinPais}
+                              onChange={(e) =>
+                                setNovoPinPais(e.target.value.replace(/\D/g, "").slice(0, 4))
+                              }
+                              placeholder="••••"
+                              className="h-10 w-full rounded-xl border border-[#5A94D4]/40 px-3 text-center font-mono text-base font-extrabold tracking-widest text-[#1F3F7A]"
+                            />
+                          </div>
+
+                          {erroPinPais && (
+                            <p
+                              role="alert"
+                              className="rounded-xl bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-700"
+                            >
+                              {erroPinPais}
+                            </p>
+                          )}
+
+                          <button
+                            type="submit"
+                            disabled={salvandoPinPais || novoPinPais.length !== 4}
+                            className="h-10 w-full cursor-pointer rounded-xl bg-[#1F3F7A] text-xs font-extrabold text-white disabled:opacity-60"
+                          >
+                            {salvandoPinPais
+                              ? "Salvando PIN..."
+                              : pinObrigatorioModoAluno
+                              ? "Salvar PIN e entrar no Modo Aluno"
+                              : "Salvar novo PIN da família"}
+                          </button>
+                        </form>
+                      </div>
+                    </div>
+                  )}
+
                   {/* ==========================================================
                       MODAL TRAVA DE SAÍDA DO MODO ALUNO (PIN DOS PAIS)
                      ========================================================== */}
                   {modalPinSaida && (
-                    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-4">
+                    <div role="dialog" aria-modal="true" aria-label="PIN dos pais para sair" className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-4">
                       <div className="w-full rounded-3xl bg-white p-5 text-center shadow-2xl">
                         <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EAF2FB] text-[#1F3F7A]">
                           <Lock className="h-5 w-5" />
@@ -5296,7 +5530,11 @@ export function MobileAppShell({
                                   key={idx}
                                   type="button"
                                   onClick={() => {
-                                    const next = pinSaidaDigitado + k;
+                                    if (pinSaidaBloqueado || verificandoPinSaida) {
+                                      setErroPinSaida("Bloqueado após 5 tentativas incorretas. Aguarde 15 minutos para tentar novamente.");
+                                      return;
+                                    }
+                                    const next = (pinSaidaDigitado + k).slice(0, 4);
                                     setPinSaidaDigitado(next);
                                     if (next.length === 4) {
                                       handleConfirmarPinSaida(next);
@@ -5317,7 +5555,7 @@ export function MobileAppShell({
                       MODAL CONFIGURAR MINHA SENHA DO ALUNO (FIGURAS / PIN / TEXTO)
                      ========================================================== */}
                   {modalConfigSenhaAluno && alunoAtual && (
-                    <div className="absolute inset-0 z-40 flex items-end bg-black/55 p-3">
+                    <div role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-end bg-black/55 p-3">
                       <div className="max-h-[88%] w-full overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl">
                         <div className="mb-3 flex items-center justify-between">
                           <div>
@@ -5445,22 +5683,7 @@ export function MobileAppShell({
                             </div>
                           )}
 
-                          {userTipo !== "aluno" && (
-                            <div className="rounded-xl bg-[#EAF2FB]/60 p-2.5">
-                              <label className="mb-1 block text-[10px] font-extrabold text-[#1F3F7A]">
-                                PIN dos pais para sair do Modo Aluno (4 dígitos):
-                              </label>
-                              <input
-                                type="tel"
-                                maxLength={4}
-                                value={novoPinPais}
-                                onChange={(e) =>
-                                  setNovoPinPais(e.target.value.replace(/\D/g, "").slice(0, 4))
-                                }
-                                className="h-9 w-full rounded-lg border border-[#5A94D4]/30 bg-white px-3 text-center font-mono text-xs font-extrabold text-[#1F3F7A]"
-                              />
-                            </div>
-                          )}
+                          
 
                           <div className="flex gap-2 pt-1">
                             <button

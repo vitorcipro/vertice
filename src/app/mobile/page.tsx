@@ -2,6 +2,9 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
+import { ModalAceiteLgpd } from "@/components/lgpd/modal-aceite-lgpd";
+
+const VERSAO_LGPD_ATUAL = "1.0-2026-12";
 
 export default async function MobileAppPage() {
   await connection();
@@ -34,7 +37,7 @@ export default async function MobileAppPage() {
   ] = await Promise.all([
     supabase
       .from("perfis_usuarios")
-      .select("id, nome_completo, tipo, especialidade")
+      .select("id, nome_completo, tipo, especialidade, lgpd_aceite_versao, lgpd_aceite_em")
       .eq("id", user.id)
       .maybeSingle(),
     supabase
@@ -55,22 +58,30 @@ export default async function MobileAppPage() {
       .order("codigo_numero", { ascending: true }),
     supabase
       .from("registros_evolucao")
-      .select("id, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em, anexo_foto_url, anexo_audio_url")
+      .select(
+        "id, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em, anexo_foto_url, anexo_audio_url"
+      )
       .order("ocorrido_em", { ascending: false })
       .limit(40),
     supabase
       .from("atividades_bncc")
-      .select("id, aluno_id, materia, escopo, titulo, objetivo_pedagogico, notas_adaptacao_ia, url_original, status_auditoria")
+      .select(
+        "id, aluno_id, materia, escopo, titulo, objetivo_pedagogico, notas_adaptacao_ia, url_original, status_auditoria"
+      )
       .order("criado_em", { ascending: false })
       .limit(30),
     supabase
       .from("biblioteca_jogos")
-      .select("id, codigo_catalogo, titulo, categoria, duracao_minutos, descricao, funcoes_cognitivas, origem_tipo, provedor, url_externa")
+      .select(
+        "id, codigo_catalogo, titulo, categoria, duracao_minutos, descricao, funcoes_cognitivas, origem_tipo, provedor, url_externa"
+      )
       .eq("ativo", true)
       .order("codigo_catalogo", { ascending: true }),
     supabase
       .from("biblioteca_atividades")
-      .select("id, titulo, materia, faixa_etaria, objetivo_pedagogico, adaptacoes_dua, url_material, origem_tipo")
+      .select(
+        "id, titulo, materia, faixa_etaria, objetivo_pedagogico, adaptacoes_dua, url_material, origem_tipo"
+      )
       .eq("ativo", true)
       .order("criado_em", { ascending: false }),
     supabase
@@ -84,7 +95,9 @@ export default async function MobileAppPage() {
       .eq("ativo", true),
     supabase
       .from("relatorios_especialistas")
-      .select("id, aluno_id, especialista_nome, especialidade, titulo, resumo_clinico, url_anexo, data_relatorio, criado_em")
+      .select(
+        "id, aluno_id, especialista_nome, especialidade, titulo, resumo_clinico, url_anexo, data_relatorio, criado_em"
+      )
       .order("data_relatorio", { ascending: false })
       .limit(30),
     supabase
@@ -118,6 +131,16 @@ export default async function MobileAppPage() {
   const userTipo = perfil?.tipo || "pai";
   const isMaster = userTipo === "master" || userTipo === "adm";
 
+  // V6 (LGPD Art. 14): Família nova não passa da primeira tela sem aceitar o termo
+  if (userTipo === "pai" && !perfil?.lgpd_aceite_em) {
+    return (
+      <ModalAceiteLgpd
+        versaoAtual={VERSAO_LGPD_ATUAL}
+        nomeUsuario={perfil?.nome_completo || ""}
+      />
+    );
+  }
+
   const initialRole: "pai" | "professor" | "aluno" | "profissional" =
     userTipo === "aluno"
       ? "aluno"
@@ -126,6 +149,16 @@ export default async function MobileAppPage() {
       : userTipo === "profissional" || userTipo === "profissional_apoio"
       ? "profissional"
       : "pai";
+
+  // V5: Nunca enviar o PIN dos pais em texto aberto ao navegador
+  const alunosMascarados = (alunosRes.data || []).map((a) => {
+    const rawPin = (a.pin_saida_pais || "").trim();
+    const isPadrao = !rawPin || rawPin === "2026";
+    return {
+      ...a,
+      pin_saida_pais: isPadrao ? "__PADRAO__" : "__PERSONALIZADO__",
+    };
+  });
 
   return (
     <MobileAppShell
@@ -136,7 +169,7 @@ export default async function MobileAppPage() {
       userTipo={userTipo}
       userEspecialidade={perfil?.especialidade || ""}
       initialRole={initialRole}
-      alunos={alunosRes.data || []}
+      alunos={alunosMascarados}
       jogosAtribuidos={jogosRes.data || []}
       metas={metasRes.data || []}
       relatos={relatosRes.data || []}

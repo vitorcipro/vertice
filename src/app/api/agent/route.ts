@@ -7,7 +7,7 @@ import {
   ROLE_PROMPTS,
   type VerticeRole,
 } from "@/lib/vertice-agent-prompts";
-import { avaliarRiscoVertice } from "@/lib/vertice-risk-matrix";
+import { avaliarRiscoVertice, aplicarRegrasPosIa, type AvaliacaoRisco } from "@/lib/vertice-risk-matrix";
 
 type PapelEfetivo =
   | "aluno"
@@ -113,12 +113,30 @@ export async function GET(request: Request) {
       return NextResponse.json({ messages: [] });
     }
 
+    const iaIds = (data || [])
+      .filter((m) => m.remetente === "ia" && m.id)
+      .map((m) => m.id);
+    const feedbackMap = new Map<string, "funcionou" | "nao_funcionou">();
+    if (iaIds.length > 0) {
+      const { data: fbs } = await supabase
+        .from("ia_feedbacks")
+        .select("mensagem_id, avaliacao")
+        .eq("usuario_id", user.id)
+        .in("mensagem_id", iaIds);
+      for (const fb of fbs || []) {
+        if (fb.mensagem_id && (fb.avaliacao === "funcionou" || fb.avaliacao === "nao_funcionou")) {
+          feedbackMap.set(fb.mensagem_id, fb.avaliacao);
+        }
+      }
+    }
+
     const ordered = (data || []).reverse().map((m) => ({
       id: m.id,
       from: m.remetente as "user" | "ia",
       text: m.conteudo,
       riskLevel: m.nivel_risco,
       createdAt: m.criado_em,
+      feedback: m.id ? feedbackMap.get(m.id) || null : null,
     }));
 
     return NextResponse.json({ messages: ordered, roleUsed: effectiveRole });
@@ -222,15 +240,15 @@ export async function POST(request: Request) {
       profDestinoId = (al?.profissional_responsavel_id as string | null) || null;
     }
 
-    async function registrarPosResposta(replyText: string) {
+    async function registrarPosResposta(replyText: string, riscoFinal: AvaliacaoRisco = risco) {
       const requiresApproval =
         !["adm", "master", "profissional"].includes(effectiveRole) &&
-        (risco.nivel !== "verde" ||
+        (riscoFinal.nivel !== "verde" ||
           /mudar|alterar|laudo|diagn[óo]stic|rem[ée]dio|medica[çc][ãa]o|meta|plano/i.test(message));
 
       const summary = `[${roleConfig.label}] Perguntou: "${message.slice(0, 95)}${
         message.length > 95 ? "..." : ""
-      }" | Risco: ${risco.nivel.toUpperCase()}`;
+      }" | Risco: ${riscoFinal.nivel.toUpperCase()}`;
 
       const [insMsgs] = await Promise.all([
         supabase
@@ -242,7 +260,7 @@ export async function POST(request: Request) {
               papel: effectiveRole,
               remetente: "user",
               conteudo: message,
-              nivel_risco: risco.nivel,
+              nivel_risco: riscoFinal.nivel,
             },
             {
               usuario_id: user!.id,
@@ -250,7 +268,7 @@ export async function POST(request: Request) {
               papel: effectiveRole,
               remetente: "ia",
               conteudo: replyText,
-              nivel_risco: risco.nivel,
+              nivel_risco: riscoFinal.nivel,
             },
           ])
           .select("id, remetente"),
@@ -264,17 +282,17 @@ export async function POST(request: Request) {
           resumo_para_profissional: summary,
           requer_aprovacao_profissional: requiresApproval,
           status_aprovacao: requiresApproval ? "pendente_aprovacao" : "informativo",
-          nivel_risco: risco.nivel,
+          nivel_risco: riscoFinal.nivel,
         }),
-        risco.criarAlertaCritico && !["master", "adm", "profissional"].includes(effectiveRole)
+        riscoFinal.criarAlertaCritico && !["master", "adm", "profissional"].includes(effectiveRole)
           ? supabase.from("alertas_criticos_ia").insert({
               aluno_id: studentId,
               profissional_destino_id: profDestinoId,
               origem_usuario_id: user!.id,
               origem_papel: effectiveRole,
               origem_nome: userName,
-              nivel_risco: risco.nivel,
-              motivo_gatilho: risco.motivo,
+              nivel_risco: riscoFinal.nivel,
+              motivo_gatilho: riscoFinal.motivo,
               mensagem_usuario: message,
               resposta_ia: replyText,
               status: "pendente",
@@ -689,17 +707,31 @@ export async function POST(request: Request) {
               }
             }
 
-            const finalReply =
+            const rawFinalReply =
               fullText.trim() ||
               "Não consegui formular uma resposta agora. Tente novamente em instantes.";
-            const { requiresApproval, iaMessageId } = await registrarPosResposta(finalReply);
+            const { riscoFinal, textoFinal, complementoExtra } = aplicarRegrasPosIa(
+              message,
+              rawFinalReply,
+              risco,
+              effectiveRole
+            );
+            if (complementoExtra) {
+              controller.enqueue(
+                encoder.encode(JSON.stringify({ type: "delta", text: complementoExtra }) + "\n")
+              );
+            }
+            const { requiresApproval, iaMessageId } = await registrarPosResposta(
+              textoFinal,
+              riscoFinal
+            );
 
             controller.enqueue(
               encoder.encode(
                 JSON.stringify({
                   type: "done",
-                  reply: finalReply,
-                  riskLevel: risco.nivel,
+                  reply: textoFinal,
+                  riskLevel: riscoFinal.nivel,
                   requiresApproval,
                   iaMessageId,
                 }) + "\n"
@@ -754,16 +786,23 @@ export async function POST(request: Request) {
       throw lastErr || new Error("Nenhum modelo Gemini disponível respondeu.");
     }
 
-    const reply =
+    const rawReply =
       response.text?.trim() ||
       "Não consegui formular uma resposta agora. Tente novamente em instantes.";
 
-    const { requiresApproval, iaMessageId } = await registrarPosResposta(reply);
+    const { riscoFinal, textoFinal } = aplicarRegrasPosIa(
+      message,
+      rawReply,
+      risco,
+      effectiveRole
+    );
+
+    const { requiresApproval, iaMessageId } = await registrarPosResposta(textoFinal, riscoFinal);
 
     return NextResponse.json({
-      reply,
-      resposta: reply,
-      riskLevel: risco.nivel,
+      reply: textoFinal,
+      resposta: textoFinal,
+      riskLevel: riscoFinal.nivel,
       roleUsed: effectiveRole,
       requiresApproval,
       iaMessageId,

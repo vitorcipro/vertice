@@ -27,6 +27,7 @@ export default async function DashboardProfissionalPage() {
     alertasRes,
     indicacoesRes,
     prefsRes,
+    jogosRes,
   ] = await Promise.all([
     supabase
       .from("perfis_usuarios")
@@ -55,7 +56,7 @@ export default async function DashboardProfissionalPage() {
         "id, aluno_id, usuario_papel, usuario_nome, resumo_para_profissional, mensagem_usuario, nivel_risco, criado_em"
       )
       .order("criado_em", { ascending: false })
-      .limit(15),
+      .limit(20),
     supabase
       .from("atividades_bncc")
       .select("id, numero_bncc, aluno_id, materia, titulo, status_auditoria, notas_adaptacao_ia")
@@ -65,7 +66,7 @@ export default async function DashboardProfissionalPage() {
       .from("registros_evolucao")
       .select("id, numero_relato, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em")
       .order("ocorrido_em", { ascending: false })
-      .limit(15),
+      .limit(20),
     supabase
       .from("agenda_compromissos")
       .select("id, titulo, subtitulo, inicio_em, fim_em")
@@ -78,7 +79,7 @@ export default async function DashboardProfissionalPage() {
       .select("*")
       .in("status", ["pendente", "ciente"])
       .order("criado_em", { ascending: false })
-      .limit(20),
+      .limit(50),
     supabase
       .from("indicacoes_apoio")
       .select("*")
@@ -90,6 +91,10 @@ export default async function DashboardProfissionalPage() {
       .select("kpis_ordem, kpis_visiveis, central_abas_ordem, central_abas_visiveis")
       .eq("usuario_id", user?.id || "")
       .maybeSingle(),
+    supabase
+      .from("jogos_atribuidos")
+      .select("aluno_id, participacao_percentual")
+      .eq("status", "ativo"),
   ]);
 
   const isMasterDash =
@@ -121,6 +126,25 @@ export default async function DashboardProfissionalPage() {
     (i) => isMasterDash || respIds.has(i.aluno_id)
   );
 
+  // Mesma fonte de dados da lista de Crianças (/profissional/criancas):
+  // média de participacao_percentual em jogos_atribuidos ativos por aluno visível
+  const engajMap = new Map<string, { soma: number; qtd: number }>();
+  for (const j of jogosRes.data || []) {
+    if (!j.aluno_id) continue;
+    if (!isMasterDash && !respIds.has(j.aluno_id)) continue;
+    const prev = engajMap.get(j.aluno_id) || { soma: 0, qtd: 0 };
+    prev.soma += Number(j.participacao_percentual || 0);
+    prev.qtd += 1;
+    engajMap.set(j.aluno_id, prev);
+  }
+  const mediasPorAluno = Array.from(engajMap.values())
+    .filter((v) => v.qtd > 0)
+    .map((v) => Math.round(v.soma / v.qtd));
+  const engajamentoRealPercentual =
+    mediasPorAluno.length > 0
+      ? Math.round(mediasPorAluno.reduce((acc, n) => acc + n, 0) / mediasPorAluno.length)
+      : 0;
+
   const fallbackKpis: DashboardKpis = {
     total_alunos: students.length,
     alunos_progredindo: students.filter((s) => Number(s.progresso_metas_atual) >= 40).length,
@@ -141,23 +165,19 @@ export default async function DashboardProfissionalPage() {
         s.nivel_risco === "laranja" ||
         s.nivel_risco === "vermelho"
     ).length,
-    engajamento_semanal_percentual: 0,
+    engajamento_semanal_percentual: engajamentoRealPercentual,
     prontos_revisao_bimestral: 0,
   };
 
   const kpis: DashboardKpis = kpiRes.data
     ? {
-        total_alunos: Number(kpiRes.data.total_alunos ?? fallbackKpis.total_alunos),
-        alunos_progredindo: Number(kpiRes.data.alunos_progredindo ?? fallbackKpis.alunos_progredindo),
-        percentual_progredindo: Number(
-          kpiRes.data.percentual_progredindo ?? fallbackKpis.percentual_progredindo
-        ),
-        divergencias_ativas: Number(
-          kpiRes.data.divergencias_ativas ?? fallbackKpis.divergencias_ativas
-        ),
+        total_alunos: students.length,
+        alunos_progredindo: fallbackKpis.alunos_progredindo,
+        percentual_progredindo: fallbackKpis.percentual_progredindo,
+        divergencias_ativas: filteredDivs.length,
         planos_para_validar: Number(kpiRes.data.planos_para_validar ?? 0),
-        precisam_atencao: Number(kpiRes.data.precisam_atencao ?? fallbackKpis.precisam_atencao),
-        engajamento_semanal_percentual: Number(kpiRes.data.engajamento_semanal_percentual ?? 0),
+        precisam_atencao: fallbackKpis.precisam_atencao,
+        engajamento_semanal_percentual: engajamentoRealPercentual,
         prontos_revisao_bimestral: Number(kpiRes.data.prontos_revisao_bimestral ?? 0),
       }
     : fallbackKpis;

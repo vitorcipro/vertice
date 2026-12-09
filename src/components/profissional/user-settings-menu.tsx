@@ -755,7 +755,7 @@ export function UserSettingsMenu({
           MODAL: MEUS DADOS PESSOAIS & SEGURANÇA (SENHA)
          ==================================================================== */}
       {modalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 p-4 text-left text-[#363636]">
+        <div role="dialog" aria-modal="true" aria-label="Configurações da minha conta" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 p-4 text-left text-[#363636]">
           <div
             data-vertice-modal="true"
             className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"

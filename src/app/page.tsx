@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { VerticeLogo } from "@/components/vertice-logo";
 
@@ -6,7 +6,7 @@ export default function PaginaInicial() {
   return (
     <main className="flex min-h-dvh flex-col bg-[#EAF2FB] px-5 py-12 text-[#1F3F7A]">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center text-center">
-        <VerticeLogo variant="plain" size="lg" className="mb-3" />
+      <VerticeLogo variant="plain" size="lg" withSlogan className="mb-3" />
         <h1 className="sr-only">Vértice</h1>
 
         <p className="mt-2 max-w-sm text-base leading-relaxed font-medium text-[#1F3F7A]/85">

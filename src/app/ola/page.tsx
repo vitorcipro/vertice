@@ -14,7 +14,17 @@ import {
 } from "lucide-react";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { VerticeLogo } from "@/components/vertice-logo";
-import { ehAcessoPainelWeb, ehProfissionalApoio, nomePapelLegivel } from "@/lib/vertice-auth-helpers";
+import { ModalAceiteLgpd } from "@/components/lgpd/modal-aceite-lgpd";
+import {
+  VERSAO_LGPD_ATUAL,
+  precisaAceitarTermoLgpd,
+  resolverTipoTermoLgpd,
+} from "@/lib/vertice-termos-lgpd";
+import {
+  ehAcessoPainelWeb,
+  ehProfissionalApoio,
+  nomePapelLegivel,
+} from "@/lib/vertice-auth-helpers";
 
 export default async function PaginaOla() {
   await connection();
@@ -30,7 +40,7 @@ export default async function PaginaOla() {
   const [{ data: perfil }, { data: alunos }, { data: vinculos }] = await Promise.all([
     supabase
       .from("perfis_usuarios")
-      .select("id, nome_completo, tipo, especialidade")
+      .select("id, nome_completo, tipo, especialidade, lgpd_aceite_versao, lgpd_aceite_em")
       .eq("id", user.id)
       .maybeSingle(),
     supabase
@@ -52,6 +62,20 @@ export default async function PaginaOla() {
       ? user.user_metadata.nome_completo
       : "") ||
     (user.email ? user.email.split("@")[0] : "Usuário Vértice");
+
+  const tipoTermo = resolverTipoTermoLgpd(tipo);
+  if (
+    tipoTermo &&
+    precisaAceitarTermoLgpd(tipo, perfil?.lgpd_aceite_em, perfil?.lgpd_aceite_versao)
+  ) {
+    return (
+      <ModalAceiteLgpd
+        tipoTermo={tipoTermo}
+        versaoAtual={VERSAO_LGPD_ATUAL}
+        nomeUsuario={nomeBruto}
+      />
+    );
+  }
 
   const primeiroNome = nomeBruto.trim().split(/\s+/).slice(0, 2).join(" ");
   const podePainelWeb = ehAcessoPainelWeb(tipo);

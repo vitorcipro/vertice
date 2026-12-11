@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
 import { ModalAceiteLgpd } from "@/components/lgpd/modal-aceite-lgpd";
+import { precisaAceitarTermoLgpd, resolverTipoTermoLgpd } from "@/lib/vertice-termos-lgpd";
 
 const VERSAO_LGPD_ATUAL = "1.0-2026-12";
 
@@ -132,11 +133,16 @@ export default async function MobileAppPage() {
   const isMaster = userTipo === "master" || userTipo === "adm";
 
   // V6 (LGPD Art. 14): Família nova não passa da primeira tela sem aceitar o termo
-  if (userTipo === "pai" && !perfil?.lgpd_aceite_em) {
+  const tipoTermoMobile = resolverTipoTermoLgpd(userTipo);
+  if (
+    tipoTermoMobile &&
+    precisaAceitarTermoLgpd(userTipo, perfil?.lgpd_aceite_em, perfil?.lgpd_aceite_versao)
+  ) {
     return (
       <ModalAceiteLgpd
+        tipoTermo={tipoTermoMobile}
         versaoAtual={VERSAO_LGPD_ATUAL}
-        nomeUsuario={perfil?.nome_completo || ""}
+        nomeUsuario={perfil?.nome_completo || user.email?.split("@")[0] || ""}
       />
     );
   }

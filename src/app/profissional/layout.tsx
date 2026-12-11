@@ -6,6 +6,8 @@ import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { MasterSwitcher } from "@/components/master-switcher";
 import { ProfissionalShellLayout } from "@/components/profissional/shell-layout";
 import { VerticeLogo } from "@/components/vertice-logo";
+import { ModalAceiteLgpd } from "@/components/lgpd/modal-aceite-lgpd";
+import { VERSAO_LGPD_ATUAL, precisaAceitarTermoLgpd, resolverTipoTermoLgpd } from "@/lib/vertice-termos-lgpd";
 import type { HeaderNotification } from "@/components/profissional/user-settings-menu";
 
 interface SolicResumo {
@@ -48,7 +50,7 @@ export default async function ProfissionalLayout({
     await Promise.all([
       supabase
         .from("perfis_usuarios")
-        .select("nome_completo, tipo, especialidade, registro_conselho, telefone")
+        .select("nome_completo, tipo, especialidade, registro_conselho, telefone, lgpd_aceite_versao, lgpd_aceite_em")
         .eq("id", user.id)
         .maybeSingle(),
       supabase
@@ -100,6 +102,21 @@ export default async function ProfissionalLayout({
 
   if (!isAllowed) {
     redirect("/ola");
+  }
+
+  const tipoTermoProf = resolverTipoTermoLgpd(tipo);
+  if (
+    !isMaster &&
+    tipoTermoProf &&
+    precisaAceitarTermoLgpd(tipo, perfil?.lgpd_aceite_em, perfil?.lgpd_aceite_versao)
+  ) {
+    return (
+      <ModalAceiteLgpd
+        tipoTermo={tipoTermoProf}
+        versaoAtual={VERSAO_LGPD_ATUAL}
+        nomeUsuario={perfil?.nome_completo || user.email?.split("@")[0] || ""}
+      />
+    );
   }
 
   // Layout Web RESTRITO para Profissional de Apoio

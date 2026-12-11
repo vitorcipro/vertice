@@ -13,6 +13,7 @@ import {
   Target,
   BrainCircuit,
   Calendar,
+  Clock,
   Send,
   ArrowUpRight,
   ChevronDown,
@@ -63,6 +64,7 @@ export interface DivergenceItem {
   resumo_lado_a: string;
   resumo_lado_b: string;
   hipotese_clinica_ia: string | null;
+  criado_em?: string;
 }
 
 export interface AiLogItem {
@@ -86,6 +88,7 @@ export interface BnccItem {
   titulo: string;
   status_auditoria: string;
   notas_adaptacao_ia: string | null;
+  criado_em?: string;
 }
 
 export interface ReportItem {
@@ -225,6 +228,23 @@ function sanitizeOrder<T extends string>(arr: string[] | undefined, defaults: T[
   const valid = arr.filter((k): k is T => (defaults as string[]).includes(k));
   const missing = defaults.filter((k) => !valid.includes(k));
   return [...valid, ...missing];
+}
+
+function formatarDataHoraBr(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const data = d.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "America/Sao_Paulo",
+  });
+  const hora = d.toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "America/Sao_Paulo",
+  });
+  return `${data} às ${hora}`;
 }
 
 function getInitials(name: string): string {
@@ -998,13 +1018,21 @@ export function DashboardInteractive({
                               {al.aluno_nome} • {al.origem_nome} ({formatarPapelExibicao(al.origem_papel)})
                             </span>
                           </div>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${badgeCorRiscoIa(
-                              al.nivel_risco
-                            )}`}
-                          >
-                            {al.nivel_risco}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            {formatarDataHoraBr(al.criado_em) && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#575755]">
+                                <Clock className="h-3 w-3 text-[#7A7A78]" />
+                                {formatarDataHoraBr(al.criado_em)}
+                              </span>
+                            )}
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${badgeCorRiscoIa(
+                                al.nivel_risco
+                              )}`}
+                            >
+                              {al.nivel_risco}
+                            </span>
+                          </div>
                         </div>
 
                         <p className="text-xs font-semibold text-[#1E1E1E]">
@@ -1068,7 +1096,13 @@ export function DashboardInteractive({
                           <span className="text-sm font-bold text-[#1E1E1E] group-hover:text-[#152A21]">
                             {d.aluno_nome}
                           </span>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {formatarDataHoraBr(d.criado_em) && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#575755]">
+                                <Clock className="h-3 w-3 text-[#7A7A78]" />
+                                {formatarDataHoraBr(d.criado_em)}
+                              </span>
+                            )}
                             <span className="rounded-md bg-[#D04545] px-2.5 py-0.5 text-[11px] font-bold text-white">
                               {d.tipo_divergencia}
                             </span>
@@ -1110,9 +1144,17 @@ export function DashboardInteractive({
                             <Gamepad2 className="h-3.5 w-3.5 text-[#5A94D4]" />
                             {ind.aluno_nome} • {ind.titulo}
                           </span>
-                          <span className="rounded-full bg-[#EAF2FB] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#1F3F7A]">
-                            {ind.tipo_item}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            {formatarDataHoraBr(ind.criado_em) && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#575755]">
+                                <Clock className="h-3 w-3 text-[#7A7A78]" />
+                                {formatarDataHoraBr(ind.criado_em)}
+                              </span>
+                            )}
+                            <span className="rounded-full bg-[#EAF2FB] px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#1F3F7A]">
+                              {ind.tipo_item}
+                            </span>
+                          </div>
                         </div>
                         <p className="text-xs text-[#363636]">{ind.justificativa}</p>
                         <p className="mt-1 text-[11px] font-semibold text-[#5A94D4]">
@@ -1163,13 +1205,21 @@ export function DashboardInteractive({
                             <span className="font-bold text-[#152A21]">
                               {l.usuario_nome || formatarPapelExibicao(l.usuario_papel)} ({formatarPapelExibicao(l.usuario_papel)}) • {l.aluno_nome}
                             </span>
-                            <span
-                              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${badgeCorRiscoIa(
-                                l.nivel_risco
-                              )}`}
-                            >
-                              {l.nivel_risco}
-                            </span>
+                            <div className="flex shrink-0 items-center gap-2">
+                              {formatarDataHoraBr(l.criado_em) && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#575755]">
+                                  <Clock className="h-3 w-3 text-[#7A7A78]" />
+                                  {formatarDataHoraBr(l.criado_em)}
+                                </span>
+                              )}
+                              <span
+                                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${badgeCorRiscoIa(
+                                  l.nivel_risco
+                                )}`}
+                              >
+                                {l.nivel_risco}
+                              </span>
+                            </div>
                           </div>
                           <p className="text-xs text-[#363636]">
                             {l.resumo_para_profissional || l.mensagem_usuario}
@@ -1199,9 +1249,17 @@ export function DashboardInteractive({
                           <span className="font-bold text-[#1E1E1E]">
                             BNCC-{b.numero_bncc} • {b.materia} ({b.aluno_nome})
                           </span>
-                          <span className="rounded-md bg-[#4845D2]/10 px-2 py-0.5 text-[11px] font-semibold text-[#4845D2]">
-                            {b.status_auditoria}
-                          </span>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {formatarDataHoraBr(b.criado_em) && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#575755]">
+                                <Clock className="h-3 w-3 text-[#7A7A78]" />
+                                {formatarDataHoraBr(b.criado_em)}
+                              </span>
+                            )}
+                            <span className="rounded-md bg-[#4845D2]/10 px-2 py-0.5 text-[11px] font-semibold text-[#4845D2]">
+                              {b.status_auditoria}
+                            </span>
+                          </div>
                         </div>
                         <p className="text-xs font-medium text-[#363636]">{b.titulo}</p>
                         {b.notas_adaptacao_ia && (
@@ -1231,9 +1289,17 @@ export function DashboardInteractive({
                           <span className="font-bold text-[#1E1E1E]">
                             R-{r.numero_relato} • {r.aluno_nome}
                           </span>
-                          <span className="rounded-full bg-[#E7E7E7] px-2 py-0.5 text-[11px] font-semibold text-[#575755]">
-                            {r.autor_nome || r.origem}
-                          </span>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {formatarDataHoraBr(r.ocorrido_em) && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#575755]">
+                                <Clock className="h-3 w-3 text-[#7A7A78]" />
+                                {formatarDataHoraBr(r.ocorrido_em)}
+                              </span>
+                            )}
+                            <span className="rounded-full bg-[#E7E7E7] px-2 py-0.5 text-[11px] font-semibold text-[#575755]">
+                              {r.autor_nome || r.origem}
+                            </span>
+                          </div>
                         </div>
                         <p className="text-xs text-[#363636]">{r.descricao}</p>
                       </Link>

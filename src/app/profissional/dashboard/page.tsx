@@ -47,7 +47,7 @@ export default async function DashboardProfissionalPage() {
       .order("nome"),
     supabase
       .from("divergencias")
-      .select("id, aluno_id, tipo_divergencia, resumo_lado_a, resumo_lado_b, hipotese_clinica_ia")
+      .select("id, aluno_id, tipo_divergencia, resumo_lado_a, resumo_lado_b, hipotese_clinica_ia, criado_em")
       .in("status", ["aberta", "em_analise"])
       .order("criado_em", { ascending: false }),
     supabase
@@ -59,7 +59,7 @@ export default async function DashboardProfissionalPage() {
       .limit(20),
     supabase
       .from("atividades_bncc")
-      .select("id, numero_bncc, aluno_id, materia, titulo, status_auditoria, notas_adaptacao_ia")
+      .select("id, numero_bncc, aluno_id, materia, titulo, status_auditoria, notas_adaptacao_ia, criado_em")
       .order("criado_em", { ascending: false })
       .limit(10),
     supabase

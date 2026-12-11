@@ -23,6 +23,7 @@ import {
   ShieldAlert,
   Activity,
   CheckCheck,
+  Clock,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 
@@ -46,6 +47,23 @@ interface UserSettingsMenuProps {
   alertCount: number;
   notifications: HeaderNotification[];
   onProfileUpdated?: (name: string, role: string) => void;
+}
+
+function formatarDataHoraNotif(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const data = d.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "America/Sao_Paulo",
+  });
+  const hora = d.toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "America/Sao_Paulo",
+  });
+  return `${data} às ${hora}`;
 }
 
 function getInitials(fullName: string): string {
@@ -554,12 +572,20 @@ export function UserSettingsMenu({
                     {renderNotifIcon(n.tipo)}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-block rounded-md bg-[#F3F3F3] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#50717B]">
+                        <span className="inline-block truncate rounded-md bg-[#F3F3F3] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#50717B]">
                           {n.badge}
                         </span>
-                        {isUnread && (
-                          <span className="h-2 w-2 shrink-0 rounded-full bg-[#D04545]" />
-                        )}
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {formatarDataHoraNotif(n.criadoEm) && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#7A7A78]">
+                              <Clock className="h-2.5 w-2.5 shrink-0" />
+                              {formatarDataHoraNotif(n.criadoEm)}
+                            </span>
+                          )}
+                          {isUnread && (
+                            <span className="h-2 w-2 shrink-0 rounded-full bg-[#D04545]" />
+                          )}
+                        </div>
                       </div>
                       <p className="mt-1 truncate text-xs font-bold text-[#1F3F7A]">
                         {n.titulo}

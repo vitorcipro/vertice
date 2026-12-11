@@ -263,8 +263,8 @@ export default async function ProfissionalLayout({
 
   for (const ag of nextAgenda) {
     const dt = new Date(ag.inicio_em);
-    const dataFmt = dt.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
-    const horaFmt = dt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const dataFmt = dt.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
+    const horaFmt = dt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
     notifications.push({
       id: `ag-${ag.id}`,
       tipo: "agenda",

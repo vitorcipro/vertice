@@ -89,7 +89,11 @@ export default async function ProfissionalLayout({
     ]);
 
   const perfil = perfilRes.data;
-  const tipo = perfil?.tipo || "";
+  const metaTipo = String(user.user_metadata?.tipo || "").toLowerCase();
+  const metaTipoSeguro = ["profissional", "profissional_apoio", "terapeuta"].includes(metaTipo)
+    ? metaTipo
+    : "";
+  const tipo = perfil?.tipo || metaTipoSeguro;
   const isMaster = tipo === "master" || tipo === "adm";
   const isApoio = tipo === "profissional_apoio";
   const isAllowed = [

@@ -129,7 +129,18 @@ export default async function MobileAppPage() {
   ]);
 
   const perfil = perfilRes.data;
-  const userTipo = perfil?.tipo || "pai";
+  const metaTipoMob = String(user.user_metadata?.tipo || "").toLowerCase();
+  const metaTipoMobSeguro = [
+    "pai",
+    "professor",
+    "profissional",
+    "profissional_apoio",
+    "terapeuta",
+    "aluno",
+  ].includes(metaTipoMob)
+    ? metaTipoMob
+    : "pai";
+  const userTipo = perfil?.tipo || metaTipoMobSeguro;
   const isMaster = userTipo === "master" || userTipo === "adm";
 
   // V6 (LGPD Art. 14): Família nova não passa da primeira tela sem aceitar o termo

@@ -15,6 +15,7 @@ import {
   Ticket,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
+import { mensagemErroAuth } from "@/lib/auth-errors";
 
 type PerfilCadastro = "pai" | "professor" | "profissional_apoio" | "profissional";
 
@@ -79,8 +80,8 @@ export function CadastroPorPerfil({ codigoInicial = "" }: { codigoInicial?: stri
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!perfil) return;
-    if (password.length < 6) {
-      setErro("A senha precisa ter pelo menos 6 caracteres.");
+    if (password.length < 8) {
+      setErro("A senha precisa ter pelo menos 8 caracteres.");
       return;
     }
 
@@ -101,11 +102,7 @@ export function CadastroPorPerfil({ codigoInicial = "" }: { codigoInicial?: stri
       });
 
       if (signUpErr) {
-        setErro(
-          signUpErr.message.includes("already registered")
-            ? "Este e-mail já está cadastrado. Faça login na sua conta."
-            : signUpErr.message
-        );
+        setErro(mensagemErroAuth(signUpErr.message));
         setLoading(false);
         return;
       }
@@ -114,16 +111,23 @@ export function CadastroPorPerfil({ codigoInicial = "" }: { codigoInicial?: stri
       const hasSession = Boolean(data.session);
 
       if (userId && hasSession) {
-        await supabase.from("perfis_usuarios").upsert({
-          id: userId,
-          nome_completo: nome.trim(),
-          tipo: perfil,
-          telefone: telefone.trim() || null,
-          especialidade: especialidade.trim() || null,
-          registro_profissional: registro.trim() || null,
-          cidade: cidade.trim() || null,
-          escola_nome: escolaNome.trim() || null,
-        });
+        const { error: perfilErr } = await supabase.from("perfis_usuarios").upsert(
+          {
+            id: userId,
+            email: email.trim().toLowerCase(),
+            nome_completo: nome.trim(),
+            tipo: perfil,
+            telefone: telefone.trim() || null,
+            especialidade: especialidade.trim() || null,
+            registro_profissional: registro.trim() || null,
+            cidade: cidade.trim() || null,
+            escola_nome: escolaNome.trim() || null,
+          },
+          { onConflict: "id" }
+        );
+        if (perfilErr) {
+          console.error("Erro ao gravar perfis_usuarios no cadastro:", perfilErr);
+        }
 
         // Se informou código de convite único, já vincula automaticamente!
         if (codigoConvite.trim()) {
@@ -351,10 +355,10 @@ export function CadastroPorPerfil({ codigoInicial = "" }: { codigoInicial?: stri
           <input
             type={mostrarSenha ? "text" : "password"}
             required
-            minLength={6}
+            minLength={8}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Mínimo 6 caracteres"
+            placeholder="Mínimo 8 caracteres"
             className="h-10 w-full rounded-xl border border-[#5A94D4]/35 bg-white pr-10 pl-3 text-sm text-[#1F3F7A]"
           />
           <button

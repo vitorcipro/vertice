@@ -1558,7 +1558,7 @@ export function MobileAppShell({
       const cleanTxt = novaSenhaTexto.trim();
       if (cleanTxt.length < 6 || !/[a-zA-Z]/.test(cleanTxt) || !/[0-9]/.test(cleanTxt)) {
         setErroSenhaAluno(
-          "A senha precisa ter pelo menos 6 caracteres, misturando letras e números (ex.: Lucas2026)."
+          "A senha precisa ter pelo menos 8 caracteres, misturando letras e números (ex.: Lucas2026)."
         );
         return;
       }
@@ -1709,9 +1709,9 @@ export function MobileAppShell({
   }, [role, alunoAtual, primeiroNomeAluno]);
 
   return (
-    <div className="min-h-screen bg-[#152033] text-[#1F3F7A] flex flex-col items-center justify-center p-3 sm:p-6">
+    <div className={isMaster ? "min-h-dvh bg-[#152033] text-[#1F3F7A] flex flex-col items-center justify-center p-0 sm:p-4" : "fixed inset-0 h-dvh w-full overflow-hidden overscroll-none bg-[#EAF2FB] text-[#1F3F7A] flex flex-col items-center justify-center p-0 sm:p-4"}>
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-2xl bg-[#1F3F7A] px-4 py-3 text-xs font-bold text-white shadow-xl">
+        <div className="fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-2xl bg-[#1F3F7A] px-4 py-3 text-xs font-bold text-white shadow-xl">
           <CheckCircle2 className="h-4 w-4 text-[#E9A80B]" />
           {toast}
         </div>
@@ -1760,7 +1760,7 @@ export function MobileAppShell({
         }}
       />
 
-      <div className="flex w-full max-w-5xl flex-col items-center justify-center gap-6 lg:flex-row lg:items-start">
+      <div className={isMaster ? "flex w-full max-w-5xl flex-col items-center justify-center gap-6 lg:flex-row lg:items-start" : "flex h-full min-h-0 w-full max-w-2xl flex-col items-center justify-center"}>
         {/* PAINEL LATERAL DO SIMULADOR (MASTER / PROFISSIONAL) */}
         {isMaster && (
           <aside className="w-full max-w-[395px] rounded-3xl border border-[#5A94D4]/30 bg-[#1B2840] p-5 text-white shadow-xl lg:w-80 shrink-0">
@@ -1877,7 +1877,7 @@ export function MobileAppShell({
         {/* ====================================================================
             MOLDURA DO CELULAR (395px x 812px) — PALETA OFICIAL DA MARCA
            ==================================================================== */}
-        <div className="relative flex h-dvh w-full max-w-2xl flex-1 flex-col overflow-hidden bg-[#EAF2FB] sm:my-4 sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:border sm:border-[#5A94D4]/25 sm:shadow-xl">
+        <div className={isMaster ? "relative flex h-dvh min-h-0 w-full max-w-2xl flex-col overflow-hidden bg-[#EAF2FB] sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:border sm:border-[#5A94D4]/25 sm:shadow-xl" : "relative flex h-full min-h-0 w-full max-w-2xl flex-col overflow-hidden bg-[#EAF2FB] sm:rounded-3xl sm:border sm:border-[#5A94D4]/25 sm:shadow-xl"}>
           
 
           {/* ==================================================================
@@ -2125,7 +2125,7 @@ export function MobileAppShell({
                       </header>
 
                       {/* MIOLO DO ALUNO */}
-                      <main className="vertice-scroll flex-1 space-y-4 overflow-y-auto px-4 py-4">
+                      <main className="vertice-scroll flex-1 min-h-0 overscroll-contain space-y-4 overflow-y-auto px-4 py-4">
                         {/* PAINEL DE PERSONALIZAÇÃO SENSORIAL (5 TEMAS SUAVES + 3 MODOS) */}
                         {modalTemaAluno && (
                           <section className="rounded-2xl border-2 border-[#5A94D4]/45 bg-white p-3.5 text-xs shadow-sm space-y-3">
@@ -2676,7 +2676,7 @@ export function MobileAppShell({
                       </main>
 
                       {/* BARRA INFERIOR ALUNO: MISSÕES | CAA | JOGOS | AJUDANTE IA */}
-                      <nav className="grid h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1">
+                      <nav className="grid min-h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1 pb-[env(safe-area-inset-bottom)]">
                         {[
                           { id: "missoes", label: "Missões", icon: Star },
                           { id: "caa", label: "Falar CAA", icon: MessageSquareHeart },
@@ -2713,7 +2713,7 @@ export function MobileAppShell({
                       VISÃO 2 — ESCOLA / PROFESSOR (LISTA EXPANSÍVEL + CHECK-IN + UPLOAD PDF/FOTO)
                      ========================================================== */}
                   {role === "professor" && (
-                    <div className="relative flex flex-1 flex-col overflow-hidden bg-[#EAF2FB]">
+                    <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden bg-[#EAF2FB]">
                       <header
                         className="shrink-0 px-5 pt-3 pb-4 text-white"
                         style={{
@@ -2744,7 +2744,7 @@ export function MobileAppShell({
                         </p>
                       </header>
 
-                      <main className="vertice-scroll flex-1 space-y-3 overflow-y-auto px-4 py-4">
+                      <main className="vertice-scroll flex-1 min-h-0 overscroll-contain space-y-3 overflow-y-auto px-4 py-4">
                         {/* ABA 1 ESCOLA: LISTA EXPANSÍVEL DE ALUNOS DO PROFESSOR */}
                         {escolaTab === "alunos" && (
                           <div className="space-y-2.5">
@@ -3474,7 +3474,7 @@ export function MobileAppShell({
                       })()}
 
                       {/* BARRA INFERIOR ESCOLA: ALUNOS | BNCC | TRILHAS | APOIO IA */}
-                      <nav className="grid h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1">
+                      <nav className="grid min-h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1 pb-[env(safe-area-inset-bottom)]">
                         {[
                           { id: "alunos", label: "Alunos", icon: Users },
                           { id: "bncc", label: "BNCC", icon: BookOpen },
@@ -3511,7 +3511,7 @@ export function MobileAppShell({
                       VISÃO 3 — PAIS / FAMÍLIA (IRMÃOS + FOTO + METAS EM FAMÍLIA)
                      ========================================================== */}
                   {role === "pai" && (
-                    <div className="relative flex flex-1 flex-col overflow-hidden bg-[#EAF2FB]">
+                    <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden bg-[#EAF2FB]">
                       <header
                         className="shrink-0 px-5 pt-3 pb-4 text-white"
                         style={{
@@ -3621,7 +3621,7 @@ export function MobileAppShell({
                         )}
                       </header>
 
-                      <main className="vertice-scroll flex-1 space-y-3.5 overflow-y-auto px-4 py-4">
+                      <main className="vertice-scroll flex-1 min-h-0 overscroll-contain space-y-3.5 overflow-y-auto px-4 py-4">
                         {/* ====================================================
                             ABA 1 PAIS: FAMÍLIA & METAS (LIMPA E ENXUTA)
                            ==================================================== */}
@@ -4381,7 +4381,7 @@ export function MobileAppShell({
                       </main>
 
                       {/* BARRA INFERIOR PAIS: METAS | LINHA DO TEMPO | TRILHAS | APOIO IA */}
-                      <nav className="grid h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1">
+                      <nav className="grid min-h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1 pb-[env(safe-area-inset-bottom)]">
                         {[
                           { id: "hoje", label: "Metas", icon: HeartHandshake },
                           { id: "relatar", label: "Linha", icon: BookOpen },
@@ -4417,7 +4417,7 @@ export function MobileAppShell({
                       VISÃO 4 — PROFISSIONAL & PROFISSIONAL DE APOIO (MOBILE)
                      ========================================================== */}
                   {role === "profissional" && (
-                    <div className="relative flex flex-1 flex-col overflow-hidden bg-[#EAF2FB]">
+                    <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden bg-[#EAF2FB]">
                       <header
                         className="shrink-0 px-5 pt-3 pb-4 text-white"
                         style={{
@@ -4458,7 +4458,7 @@ export function MobileAppShell({
                         </p>
                       </header>
 
-                      <main className="vertice-scroll flex-1 space-y-3 overflow-y-auto px-4 py-4">
+                      <main className="vertice-scroll flex-1 min-h-0 overscroll-contain space-y-3 overflow-y-auto px-4 py-4">
                         {profTab === "pacientes" && (
                           profFichaAberto && alunoAtual ? (
                             (() => {
@@ -5327,7 +5327,7 @@ export function MobileAppShell({
                         )}
                       </main>
 
-                      <nav className="grid h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1">
+                      <nav className="grid min-h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1 pb-[env(safe-area-inset-bottom)]">
                         {[
                           { id: "pacientes", label: "Crianças", icon: Users, badge: 0 },
                           {
@@ -5670,11 +5670,11 @@ export function MobileAppShell({
                           {novaModSenha === "texto" && (
                             <div>
                               <label className="mb-1 block font-bold text-[#1F3F7A]">
-                                Nova senha (mínimo 6 caracteres):
+                                Nova senha (mínimo 8 caracteres):
                               </label>
                               <input
                                 type="text"
-                                minLength={6}
+                                minLength={8}
                                 value={novaSenhaTexto}
                                 onChange={(e) => setNovaSenhaTexto(e.target.value)}
                                 placeholder="Digite a nova senha"

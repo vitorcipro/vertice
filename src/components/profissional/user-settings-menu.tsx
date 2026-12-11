@@ -290,8 +290,8 @@ export function UserSettingsMenu({
   async function handleAlterarSenha(e: React.FormEvent) {
     e.preventDefault();
     setErroModal(null);
-    if (novaSenha.length < 6) {
-      setErroModal("A nova senha precisa ter pelo menos 6 caracteres.");
+    if (novaSenha.length < 8) {
+      setErroModal("A nova senha precisa ter pelo menos 8 caracteres.");
       return;
     }
     if (novaSenha !== confirmaSenha) {
@@ -908,10 +908,10 @@ export function UserSettingsMenu({
                     <input
                       required
                       type="password"
-                      minLength={6}
+                      minLength={8}
                       value={novaSenha}
                       onChange={(e) => setNovaSenha(e.target.value)}
-                      placeholder="Mínimo de 6 caracteres"
+                      placeholder="Mínimo de 8 caracteres"
                       className="w-full rounded-xl border border-[#BFBFBF] px-3 py-2 text-sm outline-none focus:border-[#1F3F7A]"
                     />
                   </div>
@@ -922,7 +922,7 @@ export function UserSettingsMenu({
                     <input
                       required
                       type="password"
-                      minLength={6}
+                      minLength={8}
                       value={confirmaSenha}
                       onChange={(e) => setConfirmaSenha(e.target.value)}
                       placeholder="Repita a nova senha"

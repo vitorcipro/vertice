@@ -59,7 +59,7 @@ export function CadastroForm() {
     if (senha.length < 6) {
       setMensagem({
         type: "error",
-        text: "A senha precisa ter pelo menos 6 caracteres.",
+        text: "A senha precisa ter pelo menos 8 caracteres.",
       });
       return;
     }
@@ -203,7 +203,7 @@ export function CadastroForm() {
               name="senha"
               type="password"
               autoComplete="new-password"
-              minLength={6}
+              minLength={8}
               className={campoClasse}
               required
             />

@@ -16,8 +16,13 @@ export function mensagemErroAuth(message: string) {
     return "Já existe uma conta com este e-mail.";
   }
 
-  if (texto.includes("password") && texto.includes("at least")) {
-    return "A senha precisa ter pelo menos 6 caracteres.";
+  if (
+    (texto.includes("password") && texto.includes("at least")) ||
+    texto.includes("password should contain") ||
+    texto.includes("weak_password") ||
+    texto.includes("weak password")
+  ) {
+    return "A senha precisa ter pelo menos 8 caracteres (misture letras e números).";
   }
 
   if (

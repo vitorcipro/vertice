@@ -382,8 +382,8 @@ export function AnamneseClient({
     : "/login";
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-[#EAF2FB] text-[#1F3F7A] sm:p-4">
-      <div className="relative flex min-h-dvh w-full max-w-2xl flex-col overflow-hidden bg-[#EAF2FB] sm:min-h-[calc(100dvh-2rem)] sm:rounded-3xl sm:border sm:border-[#5A94D4]/25 sm:shadow-xl">
+    <div className="fixed inset-0 flex h-dvh w-full flex-col items-center justify-center overflow-hidden overscroll-none bg-[#EAF2FB] text-[#1F3F7A] p-0 sm:p-4">
+      <div className="relative flex h-full min-h-0 w-full max-w-2xl flex-col overflow-hidden bg-[#EAF2FB] sm:rounded-3xl sm:border sm:border-[#5A94D4]/25 sm:shadow-xl">
         
 
         {/* Cabeçalho nativo do App (Pais | Escola | Aluno) */}

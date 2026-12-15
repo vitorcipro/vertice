@@ -52,6 +52,9 @@ export default async function PerfilCriancaPage({
     divRes,
     vincProfRes,
     todosProfRes,
+    medRes,
+    perfilAtualRes,
+    laudosRes,
   ] = await Promise.all([
     supabase
       .from("planos_aprendizado")
@@ -121,6 +124,23 @@ export default async function PerfilCriancaPage({
       .select("id, nome, especialidade, registro_conselho, telefone, clinica_local")
       .eq("ativo", true)
       .order("nome", { ascending: true }),
+    supabase
+      .from("medicamentos_aluno")
+      .select("*")
+      .eq("aluno_id", id)
+      .order("ativo", { ascending: false })
+      .order("criado_em", { ascending: false }),
+    supabase
+      .from("perfis_usuarios")
+      .select("nome_completo, especialidade, registro_conselho, clinica_nome, telefone")
+      .eq("id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("laudos_aluno")
+      .select("*")
+      .eq("aluno_id", id)
+      .order("ativo", { ascending: false })
+      .order("data_emissao", { ascending: false }),
   ]);
 
   const profById = new Map((todosProfRes.data || []).map((p) => [p.id, p]));
@@ -146,6 +166,9 @@ export default async function PerfilCriancaPage({
       divergencias={divRes.data || []}
       profissionaisVinculados={profissionaisVinculados}
       todosProfissionais={todosProfRes.data || []}
+      medicamentosIniciais={medRes.data || []}
+      laudosIniciais={laudosRes.data || []}
+      perfilAtual={perfilAtualRes.data || null}
       usuarioAtualId={user?.id || ""}
     />
   );

@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { AnexoMidiaRelato } from "@/components/mobile/anexo-midia-relato";
+import { MedicamentosReceitaCard } from "@/components/profissional/medicamentos-receita-card";
+import { LaudosMedicosCard } from "@/components/profissional/laudos-medicos-card";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface PerfilProps {
@@ -38,6 +40,9 @@ interface PerfilProps {
   divergencias?: any[];
   profissionaisVinculados?: any[];
   todosProfissionais?: any[];
+  medicamentosIniciais?: any[];
+  laudosIniciais?: any[];
+  perfilAtual?: any;
   usuarioAtualId: string;
 }
 
@@ -74,8 +79,8 @@ function formatarPapelExibicao(papel?: string | null): string {
   if (p === "pai") return "Família / Responsável";
   if (p === "professor") return "Escola";
   if (p === "aluno") return "Criança";
-  if (p === "profissional_apoio") return "Profissional de Apoio";
-  if (p === "profissional" || p === "profissional_responsavel") return "Profissional Responsável";
+  if (p === "profissional_apoio") return "Equipe Multidisciplinar";
+  if (p === "profissional" || p === "profissional_responsavel") return "Coordenador(a) do PEI";
   if (p === "adm" || p === "master") return "Coordenação";
   return papel || "Participante";
 }
@@ -94,6 +99,9 @@ export function PerfilCriancaClient({
   divergencias = [],
   profissionaisVinculados = [],
   todosProfissionais = [],
+  medicamentosIniciais = [],
+  laudosIniciais = [],
+  perfilAtual = null,
   usuarioAtualId,
 }: PerfilProps) {
   const router = useRouter();
@@ -736,10 +744,14 @@ export function PerfilCriancaClient({
                   {SUPORTE_LABELS[aluno.nivel_suporte_global] || aluno.nivel_suporte_global}
                 </span>
               </div>
-              <div className="rounded-xl bg-slate-50 p-3">
-                <span className="block text-[11px] font-semibold text-slate-400">Medicação e Cuidados</span>
-                <span className="mt-0.5 block font-semibold text-slate-800">
-                  {aluno.medicacao_cuidados || "Nenhum"}
+              <div className="rounded-xl bg-amber-50/70 p-3 border border-amber-200/70">
+                <span className="block text-[11px] font-semibold text-amber-800">Medicação em Uso</span>
+                <span className="mt-0.5 block font-semibold text-[#1F3F7A]">
+                  {(() => {
+                    const qtd = (medicamentosIniciais || []).filter((m: any) => m.ativo).length;
+                    if (qtd > 0) return `${qtd} ativa${qtd > 1 ? "s" : ""} (ver quadro abaixo)`;
+                    return aluno.medicacao_cuidados || "Nenhuma ativa";
+                  })()}
                 </span>
               </div>
 
@@ -791,6 +803,30 @@ export function PerfilCriancaClient({
               </div>
             </div>
           </section>
+
+      {/* DESTAQUE CLÍNICO: MEDICAÇÃO EM USO & RECEITUÁRIO MÉDICO */}
+      <MedicamentosReceitaCard
+        alunoId={aluno.id}
+        alunoNome={aluno.nome}
+        alunoDataNascimento={aluno.data_nascimento}
+        medicacaoLegada={aluno.medicacao_cuidados}
+        medicamentosIniciais={medicamentosIniciais}
+        usuarioAtualId={usuarioAtualId}
+        profissionalAtual={perfilAtual}
+        podePrescrever={true}
+      />
+
+      {/* LAUDOS MÉDICOS & AVALIAÇÕES (COM LEITURA IA + LGPD ART. 14) */}
+      <LaudosMedicosCard
+        alunoId={aluno.id}
+        alunoNome={aluno.nome}
+        possuiLaudoAtual={Boolean(aluno.possui_laudo)}
+        urlLaudoLegado={aluno.url_laudo || null}
+        laudosIniciais={laudosIniciais}
+        usuarioAtualId={usuarioAtualId}
+        profissionalAtual={perfilAtual}
+        podeAnexar={true}
+      />
 
           {/* Card Extra: Divergências Ativas & Alerta de Atenção (Resolução Clínica) */}
           {(divergenciasAbertas.length > 0 || aluno.precisa_atencao) && (

@@ -29,7 +29,7 @@ import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 
 export interface HeaderNotification {
   id: string;
-  tipo: "divergencia" | "atencao" | "validacao" | "ia_risco" | "agenda";
+  tipo: "divergencia" | "atencao" | "validacao" | "ia_risco" | "agenda" | "administracao";
   titulo: string;
   descricao: string;
   href: string;
@@ -97,7 +97,7 @@ export function UserSettingsMenu({
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifFilter, setNotifFilter] = useState<
-    "todas" | "divergencia" | "atencao" | "validacao"
+    "todas" | "administracao" | "divergencia" | "atencao" | "validacao"
   >("todas");
   const [seenIds, setSeenIds] = useState<string[]>([]);
   const [showSeen, setShowSeen] = useState(false);
@@ -196,14 +196,28 @@ export function UserSettingsMenu({
   const visibleBaseNotifs = showSeen ? notifications : unreadNotifs;
 
   const filteredNotifs = useMemo(() => {
-    if (notifFilter === "todas") return visibleBaseNotifs;
+    const pesoTipo = (n: HeaderNotification) => {
+      if (n.tipo === "ia_risco") {
+        const up = `${n.badge} ${n.titulo}`.toUpperCase();
+        return up.includes("VERMELHO") || up.includes("URG") ? 0 : 1;
+      }
+      if (n.tipo === "divergencia") return 2;
+      if (n.tipo === "atencao") return 3;
+      if (n.tipo === "administracao") return 4;
+      return 5;
+    };
+    const ordered = [...visibleBaseNotifs].sort((a, b) => pesoTipo(a) - pesoTipo(b));
+    if (notifFilter === "todas") return ordered;
+    if (notifFilter === "administracao") {
+      return ordered.filter((n) => n.tipo === "administracao");
+    }
     if (notifFilter === "divergencia") {
-      return visibleBaseNotifs.filter((n) => n.tipo === "divergencia" || n.tipo === "ia_risco");
+      return ordered.filter((n) => n.tipo === "divergencia" || n.tipo === "ia_risco");
     }
     if (notifFilter === "atencao") {
-      return visibleBaseNotifs.filter((n) => n.tipo === "atencao" || n.tipo === "agenda");
+      return ordered.filter((n) => n.tipo === "atencao" || n.tipo === "agenda");
     }
-    return visibleBaseNotifs.filter((n) => n.tipo === "validacao");
+    return ordered.filter((n) => n.tipo === "validacao");
   }, [visibleBaseNotifs, notifFilter]);
 
   function markAllSeen() {
@@ -342,7 +356,7 @@ export function UserSettingsMenu({
         );
       case "ia_risco":
         return (
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-700">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
             <ShieldAlert className="h-4 w-4" />
           </div>
         );
@@ -350,6 +364,12 @@ export function UserSettingsMenu({
         return (
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#916B00]">
             <Activity className="h-4 w-4" />
+          </div>
+        );
+      case "administracao":
+        return (
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+            <AlertTriangle className="h-4 w-4" />
           </div>
         );
       case "validacao":
@@ -513,6 +533,10 @@ export function UserSettingsMenu({
           <div className="flex flex-wrap gap-1.5 border-b border-[#E7E7E7] bg-[#F6F6F6] px-3 py-2 text-[11px]">
             {[
               { id: "todas", label: `Todas (${visibleBaseNotifs.length})` },
+              {
+                id: "administracao",
+                label: `Administração (${visibleBaseNotifs.filter((n) => n.tipo === "administracao").length})`,
+              },
               {
                 id: "divergencia",
                 label: `Diverg./IA (${visibleBaseNotifs.filter((n) => n.tipo === "divergencia" || n.tipo === "ia_risco").length})`,

@@ -26,6 +26,7 @@ interface ProfissionaisProps {
   alunos: any[];
   relatorios: any[];
   usuarioAtualId: string;
+  isPlanoGratuito?: boolean;
 }
 
 const ESPECIALIDADES = [
@@ -48,6 +49,7 @@ export function ProfissionaisClient({
   alunos,
   relatorios,
   usuarioAtualId,
+  isPlanoGratuito = false,
 }: ProfissionaisProps) {
   const router = useRouter();
   const [busca, setBusca] = useState("");

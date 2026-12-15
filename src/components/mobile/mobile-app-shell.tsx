@@ -50,6 +50,7 @@ import {
   MessageSquareHeart,
   ThumbsDown,
   BookMarked,
+  CreditCard,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { uploadVerticeAvatar, uploadVerticeDocumento } from "@/lib/vertice-storage";
@@ -61,6 +62,12 @@ import { PranchaCaa } from "@/components/mobile/prancha-caa";
 import { CodigoVinculoFamilia } from "@/components/mobile/codigo-vinculo-familia";
 import { TrilhasMicrolicoes } from "@/components/mobile/trilhas-microlicoes";
 import { AnexoMidiaRelato } from "@/components/mobile/anexo-midia-relato";
+import { LaudosMobileCard } from "@/components/mobile/laudos-mobile-card";
+import { FamiliaContaCard } from "@/components/mobile/familia-conta-card";
+import { ProfissionalAcoesMobile } from "@/components/mobile/profissional-acoes-mobile";
+import { FamiliaAlertasPush } from "@/components/mobile/familia-alertas-push";
+import { FamiliaPlanoMobile } from "@/components/mobile/familia-plano-mobile";
+import { ProfissionalPlanoMobile } from "@/components/mobile/profissional-plano-mobile";
 import { falarTextoPtBr } from "@/lib/vertice-speech";
 import { FIGURAS_SENHA_ALUNO, formatarSegredoAluno, type ModoSenhaAluno } from "@/lib/vertice-auth-helpers";
 
@@ -83,11 +90,21 @@ interface MobileShellProps {
   metasFamilia: any[];
   vinculosUsuario?: Array<{ aluno_id: string; papel_vinculo: string }>;
   relatoriosEspecialistas?: any[];
+  medicamentosAlunos?: any[];
   alertasCriticos?: any[];
   indicacoesApoio?: any[];
   rotinasFamiliares?: any[];
   microlicoes?: any[];
   microlicoesInteracoes?: any[];
+  laudosAlunos?: any[];
+  isPlanoGratuitoProf?: boolean;
+  assinaturaFamilia?: any;
+  lgpdAceiteEm?: string | null;
+  lgpdVersao?: string | null;
+  criadoEmUsuario?: string | null;
+  licencaProfStatus?: any;
+  faturasProf?: any[];
+  notificacoesFamilia?: any[];
 }
 
 const TEMAS_ALUNO: Record<
@@ -347,6 +364,16 @@ export function MobileAppShell({
   rotinasFamiliares = [],
   microlicoes = [],
   microlicoesInteracoes = [],
+  medicamentosAlunos = [],
+  laudosAlunos = [],
+  isPlanoGratuitoProf = false,
+  assinaturaFamilia = null,
+  lgpdAceiteEm = null,
+  lgpdVersao = null,
+  criadoEmUsuario = null,
+  licencaProfStatus = null,
+  faturasProf = [],
+  notificacoesFamilia = [],
 }: MobileShellProps) {
   const router = useRouter();
   const fotoInputRef = useRef<HTMLInputElement>(null);
@@ -379,7 +406,7 @@ export function MobileAppShell({
   const [erroSenhaAluno, setErroSenhaAluno] = useState<string | null>(null);
 
   // Estados Visão Mobile Profissional / Apoio
-  const [profTab, setProfTab] = useState<"pacientes" | "alertas" | "parecer" | "ia">("pacientes");
+  const [profTab, setProfTab] = useState<"pacientes" | "alertas" | "parecer" | "ia" | "plano">("pacientes");
   const [alertasLocais, setAlertasLocais] = useState<any[]>(alertasCriticos);
   const [indicacoesLocais, setIndicacoesLocais] = useState<any[]>(indicacoesApoio);
   const [pushAtivo, setPushAtivo] = useState(false);
@@ -408,7 +435,7 @@ export function MobileAppShell({
   const [escolaAudioUrl, setEscolaAudioUrl] = useState<string | null>(null);
   const [profRelatoFotoUrl, setProfRelatoFotoUrl] = useState<string | null>(null);
   const [profRelatoAudioUrl, setProfRelatoAudioUrl] = useState<string | null>(null);
-  const [paiTab, setPaiTab] = useState<"hoje" | "relatar" | "trilhas" | "ia">("hoje");
+  const [paiTab, setPaiTab] = useState<"hoje" | "relatar" | "trilhas" | "ia" | "plano">("hoje");
   const [escolaTab, setEscolaTab] = useState<"alunos" | "bncc" | "trilhas" | "ia">("alunos");
   const [alunoJogosSubTab, setAlunoJogosSubTab] = useState<"jogos" | "historias">("jogos");
   const [feedbacksDados, setFeedbacksDados] = useState<Record<number, "funcionou" | "nao_funcionou">>({});
@@ -528,6 +555,10 @@ export function MobileAppShell({
           : "profissional"
         : role;
 
+    if (role === "profissional" && (isPlanoGratuitoProf || papelProfissionalNoAluno(alunoAtual) === "apoio")) {
+      setChatHistory([]);
+      return;
+    }
     setCarregandoHistorico(true);
     fetch(`/api/agent?alunoId=${encodeURIComponent(alunoAtual.id)}&papel=${encodeURIComponent(papelEfetivo)}`)
       .then((r) => (r.ok ? r.json() : { messages: [] }))
@@ -1203,6 +1234,11 @@ export function MobileAppShell({
     setChatMsg("");
     setLoadingIa(true);
 
+    if (role === "profissional" && (isPlanoGratuitoProf || (alunoAtual && papelProfissionalNoAluno(alunoAtual) === "apoio"))) {
+      notify("Assistente IA disponível apenas no Plano Coordenador.");
+      setLoadingIa(false);
+      return;
+    }
     try {
       const res = await fetch("/api/agent", {
         method: "POST",
@@ -2690,7 +2726,7 @@ export function MobileAppShell({
                               key={tab.id}
                               type="button"
                               onClick={() => setAlunoTab(tab.id as typeof alunoTab)}
-                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-extrabold ${
+                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 text-[10px] font-extrabold ${
                                 active ? "text-[#1F3F7A]" : "text-[#1F3F7A]/55"
                               }`}
                             >
@@ -2928,7 +2964,16 @@ export function MobileAppShell({
                                       </div>
 
                                       {/* Atalhos diretos para BNCC/PDF e Apoio IA desse aluno */}
-                                      <div className="flex gap-2 pt-1">
+                                                                            <LaudosMobileCard
+                                        mode="professor"
+                                        alunoId={al.id}
+                                        alunoNome={al.nome}
+                                        userId={userId}
+                                        laudos={laudosAlunos}
+                                        podeUsarIa={false}
+                                        onNotify={notify}
+                                      />
+<div className="flex gap-2 pt-1">
                                         <button
                                           type="button"
                                           onClick={() => {
@@ -3488,7 +3533,7 @@ export function MobileAppShell({
                               key={tab.id}
                               type="button"
                               onClick={() => setEscolaTab(tab.id as typeof escolaTab)}
-                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-extrabold ${
+                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 text-[10px] font-extrabold ${
                                 active ? "text-[#1F3F7A]" : "text-[#1F3F7A]/55"
                               }`}
                             >
@@ -3961,7 +4006,30 @@ export function MobileAppShell({
                                 Registrar →
                               </span>
                             </button>
-                          </>
+                          
+                            {alunoAtual && (
+                              <LaudosMobileCard
+                                mode="pai"
+                                alunoId={alunoAtual.id}
+                                alunoNome={alunoAtual.nome}
+                                userId={userId}
+                                laudos={laudosAlunos}
+                                podeUsarIa={false}
+                                onNotify={notify}
+                              />
+                            )}
+                            {alunoAtual && (
+                              <FamiliaAlertasPush
+                                userId={userId}
+                                alunoId={alunoAtual.id}
+                                alunoNome={primeiroNomeAluno}
+                                notificacoesIniciais={notificacoesFamilia}
+                                metasAluno={metas}
+                                rotinasAluno={rotinasLocais}
+                                onNotify={notify}
+                              />
+                            )}
+</>
                         )}
 
                         {/* ====================================================
@@ -4378,15 +4446,31 @@ export function MobileAppShell({
                             </form>
                           </div>
                         )}
+                      
+                        {paiTab === "plano" && (
+                          <FamiliaPlanoMobile
+                            userId={userId}
+                            userName={userName}
+                            assinaturaFamilia={assinaturaFamilia}
+                            lgpdAceiteEm={lgpdAceiteEm}
+                            lgpdVersao={lgpdVersao}
+                            criadoEm={criadoEmUsuario}
+                            pushAtivo={pushAtivo}
+                            onAtivarPush={handleAtivarPush}
+                            onNotify={notify}
+                          />
+                        )}
+
                       </main>
 
                       {/* BARRA INFERIOR PAIS: METAS | LINHA DO TEMPO | TRILHAS | APOIO IA */}
-                      <nav className="grid min-h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1 pb-[env(safe-area-inset-bottom)]">
+                      <nav className="grid min-h-16 shrink-0 grid-cols-5 border-t border-[#5A94D4]/20 bg-white px-1 pb-[env(safe-area-inset-bottom)]">
                         {[
                           { id: "hoje", label: "Metas", icon: HeartHandshake },
                           { id: "relatar", label: "Linha", icon: BookOpen },
                           { id: "trilhas", label: "Trilhas", icon: BookMarked },
                           { id: "ia", label: "Apoio IA", icon: Sparkles },
+                          { id: "plano", label: "Plano", icon: CreditCard }
                         ].map((tab) => {
                           const Icon = tab.icon;
                           const active = paiTab === tab.id;
@@ -4395,7 +4479,7 @@ export function MobileAppShell({
                               key={tab.id}
                               type="button"
                               onClick={() => setPaiTab(tab.id as typeof paiTab)}
-                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-extrabold ${
+                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 text-[10px] font-extrabold ${
                                 active ? "text-[#1F3F7A]" : "text-[#1F3F7A]/55"
                               }`}
                             >
@@ -4427,9 +4511,7 @@ export function MobileAppShell({
                         <div className="flex items-center justify-between">
                           <div>
                             <p className="text-[10px] font-bold uppercase tracking-wider text-[#EAF2FB]/85">
-                              {userTipo === "profissional_apoio"
-                                ? "App Profissional de Apoio"
-                                : "App Profissional Vértice"}
+                              App Profissional Vértice
                             </p>
                             <h2 className="mt-0.5 text-lg font-extrabold text-white">
                               Olá, {userName.split(" ").slice(0, 2).join(" ")}
@@ -4462,7 +4544,7 @@ export function MobileAppShell({
                         {profTab === "pacientes" && (
                           profFichaAberto && alunoAtual ? (
                             (() => {
-                              const ehApoioAtual = papelProfissionalNoAluno(alunoAtual) === "apoio";
+                              const ehApoioAtual = isPlanoGratuitoProf || papelProfissionalNoAluno(alunoAtual) === "apoio";
                               const metasAl = metas.filter((m) => m.aluno_id === alunoAtual.id);
                               const bnccAl = bnccLocais.filter((b) => b.aluno_id === alunoAtual.id);
                               const sensorialAl: string[] = Array.isArray(alunoAtual.perfil_sensorial)
@@ -4493,7 +4575,7 @@ export function MobileAppShell({
                                           : "bg-white text-[#5A94D4]"
                                       }`}
                                     >
-                                      {ehApoioAtual ? "Apoio • Consulta" : "Responsável • Mobile"}
+                                      {ehApoioAtual ? "Convidado • Plano Gratuito" : "Coordenador • Mobile"}
                                     </span>
                                   </div>
 
@@ -4590,16 +4672,88 @@ export function MobileAppShell({
                                         </div>
                                       </div>
 
-                                      {alunoAtual.medicacao_cuidados && (
-                                        <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-3">
-                                          <p className="text-[9px] font-extrabold uppercase text-[#5A94D4]">
-                                            Medicação &amp; Cuidados
-                                          </p>
-                                          <p className="mt-0.5 text-[11px] text-[#1F3F7A]">
-                                            {alunoAtual.medicacao_cuidados}
-                                          </p>
-                                        </div>
-                                      )}
+                                      {(() => {
+                                        const medsAtivosAl = (medicamentosAlunos || []).filter(
+                                          (m: any) => m.aluno_id === alunoAtual.id && m.ativo !== false
+                                        );
+                                        if (medsAtivosAl.length > 0) {
+                                          return (
+                                            <div className="rounded-2xl border-2 border-[#E9A80B]/55 bg-amber-50/45 p-3 space-y-2">
+                                              <p className="text-[9px] font-extrabold uppercase text-[#1F3F7A]">
+                                                Medicação em Uso ({medsAtivosAl.length})
+                                              </p>
+                                              {medsAtivosAl.map((m: any) => (
+                                                <div
+                                                  key={m.id}
+                                                  className="rounded-xl border border-[#5A94D4]/25 bg-white p-2.5 text-[11px] text-[#1F3F7A]"
+                                                >
+                                                  <div className="flex flex-wrap items-center justify-between gap-1">
+                                                    <span className="font-extrabold">
+                                                      {m.nome_medicamento} ({m.dosagem})
+                                                    </span>
+                                                    {m.via_administracao && (
+                                                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-600">
+                                                        {m.via_administracao}
+                                                      </span>
+                                                    )}
+                                                  </div>
+                                                  <p className="mt-1 text-[10.5px]">
+                                                    <strong>Posologia:</strong> {m.posologia_horarios}
+                                                  </p>
+                                                  {m.cuidados_alertas && (
+                                                    <p className="mt-1 rounded-lg bg-amber-50 px-2 py-1 text-[10px] text-amber-950">
+                                                      <strong>Cuidados:</strong> {m.cuidados_alertas}
+                                                    </p>
+                                                  )}
+                                                  {m.receita_url && (
+                                                    <a
+                                                      href={m.receita_url}
+                                                      target="_blank"
+                                                      rel="noopener noreferrer"
+                                                      className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-[10px] font-extrabold text-emerald-800"
+                                                    >
+                                                      <FileText className="h-3 w-3" />
+                                                      Abrir Receita (PDF/Foto)
+                                                    </a>
+                                                  )}
+                                                </div>
+                                              ))}
+                                            </div>
+                                          );
+                                        }
+                                        if (alunoAtual.medicacao_cuidados) {
+                                          return (
+                                            <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-3">
+                                              <p className="text-[9px] font-extrabold uppercase text-[#5A94D4]">
+                                                Medicação &amp; Cuidados
+                                              </p>
+                                              <p className="mt-0.5 text-[11px] text-[#1F3F7A]">
+                                                {alunoAtual.medicacao_cuidados}
+                                              </p>
+                                            </div>
+                                          );
+                                        }
+                                        return null;
+                                      })()}
+                                      <LaudosMobileCard
+                                        mode="profissional"
+                                        alunoId={alunoAtual.id}
+                                        alunoNome={alunoAtual.nome}
+                                        userId={userId}
+                                        laudos={laudosAlunos}
+                                        podeUsarIa={!ehApoioAtual}
+                                        onNotify={notify}
+                                      />
+                                      <ProfissionalAcoesMobile
+                                        alunoId={alunoAtual.id}
+                                        alunoNome={alunoAtual.nome}
+                                        userId={userId}
+                                        userName={userName}
+                                        ehPlanoGratuitoOuApoio={ehApoioAtual}
+                                        bibliotecaJogos={bibliotecaJogos}
+                                        onNotify={notify}
+                                      />
+
 
                                       {barreirasAl.length > 0 && (
                                         <div className="rounded-2xl border border-[#E9A80B]/40 bg-white p-3">
@@ -4660,7 +4814,7 @@ export function MobileAppShell({
                                           <FileUp className="h-3.5 w-3.5" />
                                           Inserir Parecer / PDF
                                         </button>
-                                        <button
+                                        {!ehApoioAtual && (<button
                                           type="button"
                                           onClick={() => {
                                             setProfFichaAberto(false);
@@ -4670,7 +4824,7 @@ export function MobileAppShell({
                                         >
                                           <Sparkles className="h-3.5 w-3.5 text-[#E9A80B]" />
                                           IA
-                                        </button>
+                                        </button>)}
                                       </div>
                                     </div>
                                   )}
@@ -4831,7 +4985,7 @@ export function MobileAppShell({
                               ) : (
                                 alunosLocais.map((al) => {
                                   const papel = papelProfissionalNoAluno(al);
-                                  const ehApoio = papel === "apoio";
+                                  const ehApoio = isPlanoGratuitoProf || papel === "apoio";
                                   const pct = Math.min(100, Math.round(Number(al.progresso_metas_atual || 0)));
                                   const qtdMetas = metas.filter((m) => m.aluno_id === al.id).length;
                                   const qtdBnccPend = bnccLocais.filter(
@@ -4873,7 +5027,7 @@ export function MobileAppShell({
                                               : "bg-[#EAF2FB] text-[#5A94D4]"
                                           }`}
                                         >
-                                          {ehApoio ? "Apoio" : "Responsável"}
+                                          {ehApoio ? "Convidado" : "Coordenador"}
                                         </span>
                                       </div>
 
@@ -4923,7 +5077,7 @@ export function MobileAppShell({
                                           <FileUp className="h-3.5 w-3.5 text-[#5A94D4]" />
                                           Parecer
                                         </button>
-                                        <button
+                                        {!ehApoio && (<button
                                           type="button"
                                           onClick={() => {
                                             setSelectedAlunoId(al.id);
@@ -4935,7 +5089,7 @@ export function MobileAppShell({
                                         >
                                           <Sparkles className="h-3.5 w-3.5 text-[#E9A80B]" />
                                           IA
-                                        </button>
+                                        </button>)}
                                       </div>
                                       <Link
                                         href={`/anamnese?modo=professor&aluno=${encodeURIComponent(al.id)}&nome=${encodeURIComponent(al.nome)}&origem=${encodeURIComponent(userTipo === "profissional_apoio" ? "profissional_apoio" : "profissional")}`}
@@ -5186,14 +5340,50 @@ export function MobileAppShell({
                         )}
 
                         {profTab === "ia" && (
-                          <div className="flex min-h-[calc(100%-8px)] flex-col justify-between gap-3">
-                            <div className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 text-xs shadow-2xs">
-                              <p className="font-extrabold text-[#1F3F7A]">
-                                Assistente Profissional — {primeiroNomeAluno}
+                          (isPlanoGratuitoProf || (alunoAtual && papelProfissionalNoAluno(alunoAtual) === "apoio")) ? (
+                            <div className="rounded-2xl border border-[#A99BE8]/50 bg-white p-5 text-center text-xs shadow-2xs space-y-2.5">
+                              <Lock className="mx-auto h-7 w-7 text-[#5A94D4]" />
+                              <p className="text-sm font-extrabold text-[#1F3F7A]">
+                                Assistente IA exclusivo do Plano Coordenador
                               </p>
-                              <p className="mt-0.5 text-[11px] text-[#1F3F7A]/70">
+                              <p className="leading-relaxed text-slate-600">
+                                No <strong>Plano Gratuito (Convidado)</strong> você pode consultar fichas, enviar pareceres, subir laudos, registrar relatos e indicar jogos da base. O uso de Inteligência Artificial fica disponível ao iniciar o <strong>Trial de 7 dias</strong> como Coordenador.
+                              </p>
+                            </div>
+                          ) : (
+                          <div className="flex min-h-[calc(100%-8px)] flex-col justify-between gap-3">
+                            <div className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 text-xs shadow-2xs space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="font-extrabold text-[#1F3F7A]">
+                                  Assistente Profissional — {primeiroNomeAluno}
+                                </p>
+                              </div>
+                              <p className="text-[11px] text-[#1F3F7A]/70">
                                 Tire dúvidas rápidas de manejo e síntese do acompanhamento.
                               </p>
+                              {alunosLocais.filter((al) => papelProfissionalNoAluno(al) !== "apoio").length > 1 && (
+                                <div className="pt-1">
+                                  <label className="mb-1 block text-[10px] font-extrabold uppercase tracking-wide text-[#5A94D4]">
+                                    Selecionar Criança (Coordenação):
+                                  </label>
+                                  <select
+                                    value={alunoAtual?.id || ""}
+                                    onChange={(e) => {
+                                      setSelectedAlunoId(e.target.value);
+                                      setChatHistory([]);
+                                    }}
+                                    className="w-full rounded-xl border border-[#5A94D4]/40 bg-[#EAF2FB]/45 px-3 py-2 text-xs font-extrabold text-[#1F3F7A]"
+                                  >
+                                    {alunosLocais
+                                      .filter((al) => papelProfissionalNoAluno(al) !== "apoio")
+                                      .map((al) => (
+                                        <option key={al.id} value={al.id}>
+                                          {al.nome}
+                                        </option>
+                                      ))}
+                                  </select>
+                                </div>
+                              )}
                             </div>
                             {carregandoHistorico && chatHistory.length === 0 && (
                               <p className="py-2 text-center text-[11px] font-semibold text-[#5A94D4]">
@@ -5324,10 +5514,24 @@ export function MobileAppShell({
                               </button>
                             </form>
                           </div>
+                        )
                         )}
+                      
+                        {profTab === "plano" && (
+                          <ProfissionalPlanoMobile
+                            userName={userName}
+                            isPlanoGratuitoProf={isPlanoGratuitoProf}
+                            licencaStatus={licencaProfStatus}
+                            faturasProf={faturasProf}
+                            lgpdAceiteEm={lgpdAceiteEm}
+                            lgpdVersao={lgpdVersao}
+                            criadoEm={criadoEmUsuario}
+                          />
+                        )}
+
                       </main>
 
-                      <nav className="grid min-h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1 pb-[env(safe-area-inset-bottom)]">
+                      <nav className={`grid min-h-16 shrink-0 ${isPlanoGratuitoProf ? "grid-cols-4" : "grid-cols-5"} border-t border-[#5A94D4]/20 bg-white px-1 pb-[env(safe-area-inset-bottom)]`}>
                         {[
                           { id: "pacientes", label: "Crianças", icon: Users, badge: 0 },
                           {
@@ -5338,7 +5542,8 @@ export function MobileAppShell({
                           },
                           { id: "parecer", label: "Parecer", icon: FileText, badge: 0 },
                           { id: "ia", label: "Apoio IA", icon: Sparkles, badge: 0 },
-                        ].map((tab) => {
+                          { id: "plano", label: "Plano", icon: CreditCard, badge: 0 }
+                        ].filter((t) => !(isPlanoGratuitoProf && t.id === "ia")).map((tab) => {
                           const Icon = tab.icon;
                           const active = profTab === tab.id;
                           return (
@@ -5346,7 +5551,7 @@ export function MobileAppShell({
                               key={tab.id}
                               type="button"
                               onClick={() => setProfTab(tab.id as typeof profTab)}
-                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-extrabold ${
+                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 text-[10px] font-extrabold ${
                                 active ? "text-[#1F3F7A]" : "text-[#1F3F7A]/55"
                               }`}
                             >

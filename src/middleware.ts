@@ -6,6 +6,7 @@ const PUBLIC_PATHS = [
   "/login",
   "/cadastro",
   "/recuperar-senha",
+  "/redefinir-senha",
   "/convite",
   "/anamnese",
 ];
@@ -69,6 +70,36 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
+  const isAdminMeta = user.user_metadata?.admin_saas === true;
+
+  if (pathname.startsWith("/admin")) {
+    if (isAdminMeta) {
+      return response;
+    }
+    const { data: admRpc } = await supabase.rpc("vertice_meu_perfil_admin");
+    if (!admRpc) {
+      const olaUrl = request.nextUrl.clone();
+      olaUrl.pathname = "/ola";
+      olaUrl.search = "";
+      return NextResponse.redirect(olaUrl);
+    }
+    return response;
+  }
+
+  if (
+    isAdminMeta &&
+    (pathname.startsWith("/profissional") ||
+      pathname.startsWith("/mobile") ||
+      pathname.startsWith("/aluno") ||
+      pathname.startsWith("/escola") ||
+      pathname.startsWith("/familia"))
+  ) {
+    const adminUrl = request.nextUrl.clone();
+    adminUrl.pathname = "/admin";
+    adminUrl.search = "";
+    return NextResponse.redirect(adminUrl);
+  }
+
   if (
     pathname.startsWith("/profissional") ||
     pathname.startsWith("/aluno") ||
@@ -86,27 +117,17 @@ export async function middleware(request: NextRequest) {
     }
 
     const isMaster = tipo === "master" || tipo === "adm";
-    const isResp = isMaster || tipo === "profissional" || tipo === "terapeuta";
-    const isApoio = tipo === "profissional_apoio";
+    const isProfissionalWeb =
+      isMaster ||
+      tipo === "profissional" ||
+      tipo === "profissional_apoio" ||
+      tipo === "terapeuta";
 
-    if (pathname.startsWith("/profissional") && !isResp && !isApoio) {
+    if (pathname.startsWith("/profissional") && !isProfissionalWeb) {
       const mobileUrl = request.nextUrl.clone();
       mobileUrl.pathname = "/mobile";
       mobileUrl.search = "";
       return NextResponse.redirect(mobileUrl);
-    }
-
-    if (isApoio && pathname.startsWith("/profissional")) {
-      const permitidoApoio =
-        pathname === "/profissional/apoio" ||
-        /^\/profissional\/criancas\/[^/]+\/(apoio|pei)$/.test(pathname);
-
-      if (!permitidoApoio) {
-        const apoioUrl = request.nextUrl.clone();
-        apoioUrl.pathname = "/profissional/apoio";
-        apoioUrl.search = "";
-        return NextResponse.redirect(apoioUrl);
-      }
     }
 
     if (

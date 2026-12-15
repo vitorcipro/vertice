@@ -1,11 +1,8 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { Stethoscope, Smartphone, ArrowLeft } from "lucide-react";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { MasterSwitcher } from "@/components/master-switcher";
 import { ProfissionalShellLayout } from "@/components/profissional/shell-layout";
-import { VerticeLogo } from "@/components/vertice-logo";
 import { ModalAceiteLgpd } from "@/components/lgpd/modal-aceite-lgpd";
 import { VERSAO_LGPD_ATUAL, precisaAceitarTermoLgpd, resolverTipoTermoLgpd } from "@/lib/vertice-termos-lgpd";
 import type { HeaderNotification } from "@/components/profissional/user-settings-menu";
@@ -24,7 +21,7 @@ function formatarOrigemPapel(papel?: string | null): string {
   if (p === "pai") return "Família";
   if (p === "professor") return "Escola";
   if (p === "aluno") return "Criança";
-  if (p === "profissional_apoio") return "Apoio";
+  if (p === "profissional_apoio") return "Equipe";
   return papel || "Sistema";
 }
 
@@ -46,7 +43,7 @@ export default async function ProfissionalLayout({
   const hojeInicio = new Date();
   hojeInicio.setHours(0, 0, 0, 0);
 
-  const [perfilRes, pendingPlansRes, openDivRes, alunosRes, alertasIaRes, agendaRes, solicRes] =
+  const [perfilRes, pendingPlansRes, openDivRes, alunosRes, alertasIaRes, agendaRes, solicRes, faturasPendRes, licencaRes, histPendRes] =
     await Promise.all([
       supabase
         .from("perfis_usuarios")
@@ -86,6 +83,21 @@ export default async function ProfissionalLayout({
         .order("inicio_em", { ascending: true })
         .limit(4),
       supabase.rpc("listar_solicitacoes_pendentes_profissional"),
+      supabase
+        .from("faturas_saas")
+        .select("id, descricao, valor_liquido, vencimento, status, competencia")
+        .eq("usuario_id", user.id)
+        .in("status", ["pendente", "atrasada"])
+        .order("vencimento", { ascending: true })
+        .limit(5),
+      supabase.rpc("vertice_meu_status_licenca"),
+      supabase
+        .from("historico_licencas_aluno")
+        .select("id, aluno_id, competencia, responsavel_pagador, valor, vencimento, status")
+        .eq("profissional_id", user.id)
+        .in("status", ["pendente", "atrasado"])
+        .order("vencimento", { ascending: true })
+        .limit(10),
     ]);
 
   const perfil = perfilRes.data;
@@ -95,7 +107,6 @@ export default async function ProfissionalLayout({
     : "";
   const tipo = perfil?.tipo || metaTipoSeguro;
   const isMaster = tipo === "master" || tipo === "adm";
-  const isApoio = tipo === "profissional_apoio";
   const isAllowed = [
     "master",
     "adm",
@@ -123,50 +134,6 @@ export default async function ProfissionalLayout({
     );
   }
 
-  // Layout Web RESTRITO para Profissional de Apoio
-  if (isApoio) {
-    return (
-      <div className="min-h-screen bg-[#EAF2FB] text-[#1F3F7A]">
-        <header className="sticky top-0 z-40 border-b border-[#5A94D4]/25 bg-white shadow-2xs">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-            <div className="flex items-center gap-3">
-              <Link href="/profissional/apoio" className="inline-flex items-center">
-                <VerticeLogo variant="plain" size="sm" />
-              </Link>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#A99BE8]/30 px-2.5 py-1 text-[11px] font-extrabold text-[#1F3F7A]">
-                <Stethoscope className="h-3.5 w-3.5 text-[#5A94D4]" />
-                Profissional de Apoio
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 text-xs">
-              <Link
-                href="/profissional/apoio"
-                className="rounded-xl bg-[#EAF2FB] px-3 py-2 font-extrabold text-[#1F3F7A] hover:bg-[#5A94D4]/20"
-              >
-                Minhas Crianças
-              </Link>
-              <Link
-                href="/mobile"
-                className="inline-flex items-center gap-1 rounded-xl border border-[#5A94D4]/35 bg-white px-3 py-2 font-bold text-[#1F3F7A] hover:bg-[#EAF2FB]"
-              >
-                <Smartphone className="h-3.5 w-3.5 text-[#5A94D4]" />
-                Mobile
-              </Link>
-              <Link
-                href="/ola"
-                className="inline-flex items-center gap-1 rounded-xl bg-[#1F3F7A] px-3 py-2 font-extrabold text-white hover:opacity-95"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Início / Sair
-              </Link>
-            </div>
-          </div>
-        </header>
-        <main className="px-4 py-6">{children}</main>
-      </div>
-    );
-  }
 
   const alunos = alunosRes.data || [];
   const alunosResponsavel = isMaster
@@ -191,6 +158,66 @@ export default async function ProfissionalLayout({
     : [];
 
   const notifications: HeaderNotification[] = [];
+
+  // Alertas de Administração (Fixados no topo do sininho com tipo "administracao")
+  const hojeStrLayout = new Date().toISOString().slice(0, 10);
+  const agoraIsoNotif = new Date().toISOString();
+
+  // Pendências por licença de aluno (ex.: Família Amorim)
+  const histPendList = Array.isArray(histPendRes?.data) ? histPendRes.data : [];
+  if (histPendList.length > 0) {
+    const nomesPend = Array.from(
+      new Set(
+        histPendList.map((hp: any) => {
+          const al = alunosRespMap.get(hp.aluno_id);
+          return al ? al.nome : hp.responsavel_pagador || "Aluno";
+        })
+      )
+    );
+    const totalPendLic = histPendList.reduce((acc: number, hp: any) => acc + Number(hp.valor || 0), 0);
+    notifications.push({
+      id: `admin-lic-pend-${histPendList[0].competencia}`,
+      tipo: "administracao",
+      badge: "Administração • Licença Pendente",
+      titulo: `${histPendList.length} licença(s) pendente(s) — ${nomesPend.slice(0, 2).join(" e ")}`,
+      descricao: `Competência ${histPendList[0].competencia} (${totalPendLic.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}). Clique para abrir o extrato em Meu Plano & Licenças.`,
+      href: "/profissional/administracao?aba=plano",
+      criadoEm: agoraIsoNotif,
+    });
+  }
+
+  for (const fat of faturasPendRes.data || []) {
+    const vencida = fat.vencimento < hojeStrLayout || fat.status === "atrasada";
+    const valorFmt = Number(fat.valor_liquido || 0).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    });
+    const vencFmt = new Date(fat.vencimento + "T12:00:00").toLocaleDateString("pt-BR");
+    notifications.push({
+      id: `admin-fat-${fat.id}`,
+      tipo: "administracao",
+      badge: vencida ? "Administração • Mensalidade Vencida" : "Administração • Mensalidade Pendente",
+      titulo: `${fat.descricao} (${valorFmt})`,
+      descricao: vencida
+        ? `Venceu em ${vencFmt}. Clique para verificar em Meu Plano & Licenças.`
+        : `Vencimento em ${vencFmt}. Clique para acompanhar em Meu Plano & Licenças.`,
+      href: "/profissional/administracao?aba=plano",
+      criadoEm: agoraIsoNotif,
+    });
+  }
+
+  const licData: any = licencaRes.data || null;
+  if (licData && !licData.is_master && licData.status === "trial") {
+    notifications.push({
+      id: "admin-trial-status",
+      tipo: "administracao",
+      badge: "Administração • Período Trial",
+      titulo: `Teste gratuito: ${licData.dias_restantes_trial ?? 0} dia(s) restante(s)`,
+      descricao: `Você está usando ${licData.alunos_ativos ?? 0} de ${licData.licencas_contratadas ?? 5} licenças do período de teste.`,
+      href: "/profissional/administracao?aba=plano",
+      criadoEm: agoraIsoNotif,
+    });
+  }
 
   for (const sol of solicitacoesPendentes) {
     notifications.push({
@@ -281,13 +308,14 @@ export default async function ProfissionalLayout({
 
   const displayRole =
     (perfil?.especialidade || "").trim() ||
-    (isMaster ? "Psicopedagoga Clínica • Master" : "Profissional Responsável");
+    (isMaster ? "Coordenação Geral • Master" : "Profissional Vértice");
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#363636]">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#363636] print:h-auto print:overflow-visible">
       <MasterSwitcher visible={tipo === "master"} />
       <ProfissionalShellLayout
         hasMasterBar={tipo === "master"}
+        isPlanoGratuito={Boolean(!isMaster && (!licData || licData.status === "equipe_gratuita"))}
         userId={user.id}
         userEmail={user.email || ""}
         professionalName={displayName}

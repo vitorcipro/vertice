@@ -116,7 +116,7 @@ export function ConvitesClient({ alunosResponsavel, convitesIniciais }: Props) {
                 onChange={(e) => setPapel(e.target.value as typeof papel)}
                 className="h-10 w-full rounded-xl border border-[#5A94D4]/35 bg-[#EAF2FB]/40 px-3 text-xs font-bold text-[#1F3F7A]"
               >
-                <option value="profissional_apoio">Profissional de Apoio (sem PEI)</option>
+                <option value="profissional_apoio">Especialista — Equipe Multidisciplinar (consulta PEI + pareceres)</option>
                 <option value="professor">Professor / Escola (AEE)</option>
                 <option value="pai">Família / Responsável</option>
               </select>

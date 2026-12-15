@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { ProfissionaisClient } from "@/components/profissional/profissionais-client";
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function ProfissionaisPage() {
   await connection();
   const supabase = await createVerticeServerClient();
@@ -9,7 +10,7 @@ export default async function ProfissionaisPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [profRes, vinculosRes, alunosRes, relatoriosRes] = await Promise.all([
+  const [profRes, vinculosRes, alunosRes, relatoriosRes, licencaRes, perfilRes] = await Promise.all([
     supabase
       .from("profissionais_parceiros")
       .select("*")
@@ -28,9 +29,18 @@ export default async function ProfissionaisPage() {
       .select("id, aluno_id, especialista_nome, especialidade, titulo, data_relatorio")
       .order("data_relatorio", { ascending: false })
       .limit(50),
+    supabase.rpc("vertice_meu_status_licenca"),
+    supabase
+      .from("perfis_usuarios")
+      .select("tipo")
+      .eq("id", user?.id || "")
+      .maybeSingle(),
   ]);
 
   const dbError = profRes.error?.message || vinculosRes.error?.message || null;
+  const licData: any = licencaRes.data || null;
+  const isMaster = perfilRes.data?.tipo === "master" || perfilRes.data?.tipo === "adm";
+  const isPlanoGratuito = Boolean(!isMaster && (!licData || licData.status === "equipe_gratuita"));
 
   return (
     <div className="space-y-4">
@@ -46,6 +56,7 @@ export default async function ProfissionaisPage() {
         alunos={alunosRes.data || []}
         relatorios={relatoriosRes.data || []}
         usuarioAtualId={user?.id || ""}
+        isPlanoGratuito={isPlanoGratuito}
       />
     </div>
   );

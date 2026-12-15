@@ -7,6 +7,7 @@ import { precisaAceitarTermoLgpd, resolverTipoTermoLgpd } from "@/lib/vertice-te
 
 const VERSAO_LGPD_ATUAL = "1.0-2026-12";
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function MobileAppPage() {
   await connection();
   const supabase = await createVerticeServerClient();
@@ -35,10 +36,16 @@ export default async function MobileAppPage() {
     rotinasFamRes,
     microlicoesRes,
     microIntRes,
+    medAlunosRes,
+    laudosRes,
+    licencaProfRes,
+    assFamRes,
+    faturasProfRes,
+    notifFamRes,
   ] = await Promise.all([
     supabase
       .from("perfis_usuarios")
-      .select("id, nome_completo, tipo, especialidade, lgpd_aceite_versao, lgpd_aceite_em")
+      .select("id, nome_completo, tipo, especialidade, lgpd_aceite_versao, lgpd_aceite_em, criado_em")
       .eq("id", user.id)
       .maybeSingle(),
     supabase
@@ -126,6 +133,29 @@ export default async function MobileAppPage() {
       .from("microlicoes_interacoes")
       .select("*")
       .eq("usuario_id", user.id),
+    supabase
+      .from("medicamentos_aluno")
+      .select("*")
+      .eq("ativo", true)
+      .order("criado_em", { ascending: false }),
+    supabase
+      .from("laudos_aluno")
+      .select("*")
+      .eq("ativo", true)
+      .order("criado_em", { ascending: false }),
+    supabase.rpc("vertice_meu_status_licenca"),
+    supabase.rpc("vertice_minha_assinatura_familia"),
+    supabase
+      .from("faturas_saas")
+      .select("*")
+      .eq("usuario_id", user.id)
+      .order("vencimento", { ascending: false })
+      .limit(12),
+    supabase
+      .from("notificacoes_familia")
+      .select("*")
+      .order("criado_em", { ascending: false })
+      .limit(30),
   ]);
 
   const perfil = perfilRes.data;
@@ -143,7 +173,6 @@ export default async function MobileAppPage() {
   const userTipo = perfil?.tipo || metaTipoMobSeguro;
   const isMaster = userTipo === "master" || userTipo === "adm";
 
-  // V6 (LGPD Art. 14): Família nova não passa da primeira tela sem aceitar o termo
   const tipoTermoMobile = resolverTipoTermoLgpd(userTipo);
   if (
     tipoTermoMobile &&
@@ -163,11 +192,17 @@ export default async function MobileAppPage() {
       ? "aluno"
       : userTipo === "professor"
       ? "professor"
-      : userTipo === "profissional" || userTipo === "profissional_apoio"
+      : userTipo === "profissional" || userTipo === "profissional_apoio" || userTipo === "terapeuta"
       ? "profissional"
       : "pai";
 
-  // V5: Nunca enviar o PIN dos pais em texto aberto ao navegador
+  const licProf: any = licencaProfRes.data || null;
+  const isPlanoGratuitoProf = Boolean(
+    !isMaster &&
+      ["profissional", "profissional_apoio", "terapeuta"].includes(userTipo) &&
+      (!licProf || licProf.status === "equipe_gratuita")
+  );
+
   const alunosMascarados = (alunosRes.data || []).map((a) => {
     const rawPin = (a.pin_saida_pais || "").trim();
     const isPadrao = !rawPin || rawPin === "2026";
@@ -186,6 +221,14 @@ export default async function MobileAppPage() {
       userTipo={userTipo}
       userEspecialidade={perfil?.especialidade || ""}
       initialRole={initialRole}
+      isPlanoGratuitoProf={isPlanoGratuitoProf}
+      assinaturaFamilia={assFamRes.data || null}
+      licencaProfStatus={licProf}
+      faturasProf={faturasProfRes.data || []}
+      notificacoesFamilia={notifFamRes.data || []}
+      lgpdAceiteEm={perfil?.lgpd_aceite_em || null}
+      lgpdVersao={perfil?.lgpd_aceite_versao || VERSAO_LGPD_ATUAL}
+      criadoEmUsuario={user.created_at || perfil?.criado_em || null}
       alunos={alunosMascarados}
       jogosAtribuidos={jogosRes.data || []}
       metas={metasRes.data || []}
@@ -201,6 +244,8 @@ export default async function MobileAppPage() {
       rotinasFamiliares={rotinasFamRes.data || []}
       microlicoes={microlicoesRes.data || []}
       microlicoesInteracoes={microIntRes.data || []}
+      medicamentosAlunos={medAlunosRes.data || []}
+      laudosAlunos={laudosRes.data || []}
     />
   );
 }

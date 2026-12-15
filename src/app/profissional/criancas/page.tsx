@@ -18,24 +18,36 @@ export default async function ListaCriancasPage({
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [alunosRes, divRes, jogosRes, profsRes, solicRes] = await Promise.all([
-    supabase
-      .from("alunos")
-      .select(
-        "id, nome, data_nascimento, responsavel_1, responsavel_2, possui_laudo, via_entrada, condicao_hipotese, progresso_metas_atual, meta_principal_label, precisa_atencao, nivel_risco, profissional_responsavel_id"
-      )
-      .order("nome"),
-    supabase
-      .from("divergencias")
-      .select("aluno_id")
-      .in("status", ["aberta", "em_analise"]),
-    supabase
-      .from("jogos_atribuidos")
-      .select("aluno_id, participacao_percentual")
-      .eq("status", "ativo"),
-    supabase.rpc("listar_professores_plataforma"),
-    supabase.rpc("listar_solicitacoes_pendentes_profissional"),
-  ]);
+  const [perfilRes, alunosRes, divRes, jogosRes, profsRes, solicRes, vinculosRes, licencaRes] =
+    await Promise.all([
+      supabase
+        .from("perfis_usuarios")
+        .select("tipo, especialidade")
+        .eq("id", user?.id || "")
+        .maybeSingle(),
+      supabase
+        .from("alunos")
+        .select(
+          "id, nome, data_nascimento, responsavel_1, responsavel_2, possui_laudo, via_entrada, condicao_hipotese, progresso_metas_atual, meta_principal_label, precisa_atencao, nivel_risco, profissional_responsavel_id, arquivado"
+        )
+        .order("nome"),
+      supabase
+        .from("divergencias")
+        .select("aluno_id")
+        .in("status", ["aberta", "em_analise"]),
+      supabase
+        .from("jogos_atribuidos")
+        .select("aluno_id, participacao_percentual")
+        .eq("status", "ativo"),
+      supabase.rpc("listar_professores_plataforma"),
+      supabase.rpc("listar_solicitacoes_pendentes_profissional"),
+      supabase
+        .from("vinculos_acesso")
+        .select("aluno_id, papel_vinculo")
+        .eq("usuario_id", user?.id || "")
+        .eq("ativo", true),
+      supabase.rpc("vertice_meu_status_licenca"),
+    ]);
 
   const alunosComDivergenciaIds = Array.from(
     new Set((divRes.data || []).map((d) => d.aluno_id).filter(Boolean))
@@ -54,6 +66,11 @@ export default async function ListaCriancasPage({
     engajamentoPorAluno[alId] = v.qtd > 0 ? Math.round(v.soma / v.qtd) : 0;
   }
 
+  const papelPorAluno: Record<string, string> = {};
+  for (const v of vinculosRes.data || []) {
+    if (v.aluno_id) papelPorAluno[v.aluno_id] = v.papel_vinculo;
+  }
+
   const solicitacoesPendentes: SolicitacaoPendenteProf[] = Array.isArray(solicRes.data)
     ? (solicRes.data as SolicitacaoPendenteProf[])
     : [];
@@ -64,6 +81,10 @@ export default async function ListaCriancasPage({
       <ListaCriancasClient
         alunos={alunosRes.data || []}
         criadorId={user?.id || ""}
+        usuarioTipo={perfilRes.data?.tipo || "profissional"}
+        usuarioEspecialidade={perfilRes.data?.especialidade || null}
+        papelPorAluno={papelPorAluno}
+        licencaStatus={licencaRes.data || null}
         filtroInicial={sp?.filtro || "todos"}
         alunosComDivergenciaIds={alunosComDivergenciaIds}
         engajamentoPorAluno={engajamentoPorAluno}

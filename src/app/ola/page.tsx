@@ -9,7 +9,6 @@ import {
   LogOut,
   Users,
   Lock,
-  Stethoscope,
   PlusCircle,
 } from "lucide-react";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
@@ -22,8 +21,8 @@ import {
 } from "@/lib/vertice-termos-lgpd";
 import {
   ehAcessoPainelWeb,
-  ehProfissionalApoio,
   nomePapelLegivel,
+  rotuloEquipePorEspecialidade,
 } from "@/lib/vertice-auth-helpers";
 
 export default async function PaginaOla() {
@@ -37,10 +36,19 @@ export default async function PaginaOla() {
     redirect("/login");
   }
 
+  // Se for administrador SaaS (Amazona Tech), entra direto no Painel Administrativo (/admin)
+  if (user.user_metadata?.admin_saas === true) {
+    redirect("/admin");
+  }
+  const { data: adminSaasRpc } = await supabase.rpc("vertice_meu_perfil_admin");
+  if (adminSaasRpc) {
+    redirect("/admin");
+  }
+
   const [{ data: perfil }, { data: alunos }, { data: vinculos }] = await Promise.all([
     supabase
       .from("perfis_usuarios")
-      .select("id, nome_completo, tipo, especialidade, lgpd_aceite_versao, lgpd_aceite_em")
+      .select("id, nome_completo, tipo, especialidade, lgpd_aceite_versao, lgpd_aceite_em, precisa_trocar_senha")
       .eq("id", user.id)
       .maybeSingle(),
     supabase
@@ -77,12 +85,16 @@ export default async function PaginaOla() {
     );
   }
 
+  if ((perfil as any)?.precisa_trocar_senha) {
+    redirect("/redefinir-senha?obrigatorio=1");
+  }
+
   const primeiroNome = nomeBruto.trim().split(/\s+/).slice(0, 2).join(" ");
   const podePainelWeb = ehAcessoPainelWeb(tipo);
-  const isApoio = ehProfissionalApoio(tipo);
   const isMaster = tipo === "master" || tipo === "adm";
   const isFamilia = tipo === "pai";
   const listaAlunos = alunos || [];
+  const rotuloEquipe = rotuloEquipePorEspecialidade(perfil?.especialidade);
 
   const mapaPapel = new Map<string, string>();
   for (const v of vinculos || []) {
@@ -134,7 +146,7 @@ export default async function PaginaOla() {
             <p className="mt-2 text-xs text-[#1F3F7A]/75">
               Nenhuma criança vinculada ainda.{" "}
               {isFamilia
-                ? "Cadastre sua criança agora (com Anamnese guiada) ou resgate um código de convite recebido da profissional."
+                ? "Cadastre sua criança agora (com Anamnese guiada) ou resgate um código de convite recebido do profissional."
                 : tipo !== "aluno"
                 ? "Você pode resgatar um código de convite ou cadastrar uma criança no seu painel."
                 : ""}
@@ -142,15 +154,18 @@ export default async function PaginaOla() {
           ) : (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {listaAlunos.map((al) => {
-                const papel =
-                  isMaster
-                    ? "Master"
-                    : al.profissional_responsavel_id === user.id ||
-                      mapaPapel.get(al.id) === "profissional_responsavel"
-                    ? "Responsável"
-                    : mapaPapel.get(al.id) === "profissional_apoio"
-                    ? "Apoio"
-                    : null;
+                const isCoord =
+                  al.profissional_responsavel_id === user.id ||
+                  mapaPapel.get(al.id) === "profissional_responsavel";
+                const isEquipe = mapaPapel.get(al.id) === "profissional_apoio" || (!isCoord && podePainelWeb && !isMaster);
+
+                const papel = isMaster
+                  ? "Master"
+                  : isCoord
+                  ? "Coordenador(a) do PEI"
+                  : isEquipe
+                  ? rotuloEquipe
+                  : null;
 
                 return (
                   <span
@@ -161,7 +176,7 @@ export default async function PaginaOla() {
                     {papel && (
                       <span
                         className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
-                          papel === "Apoio"
+                          isEquipe
                             ? "bg-[#A99BE8]/35 text-[#1F3F7A]"
                             : "bg-[#EAF2FB] text-[#5A94D4]"
                         }`}
@@ -178,14 +193,14 @@ export default async function PaginaOla() {
 
         {/* Botões de entrada */}
         <div className="mt-6 space-y-2.5">
-          {podePainelWeb && !isApoio ? (
+          {podePainelWeb ? (
             <>
               <Link
                 href="/profissional/dashboard"
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#1F3F7A] text-sm font-extrabold text-white shadow-sm transition hover:opacity-95"
               >
                 <LayoutDashboard className="h-4 w-4" />
-                Abrir Painel Web Profissional
+                Abrir Painel do Profissional
               </Link>
               <Link
                 href="/mobile"
@@ -193,23 +208,6 @@ export default async function PaginaOla() {
               >
                 <Smartphone className="h-4 w-4 text-[#5A94D4]" />
                 {isMaster ? "Abrir Simulador Mobile (Master)" : "Abrir Versão Mobile"}
-              </Link>
-            </>
-          ) : isApoio ? (
-            <>
-              <Link
-                href="/profissional/apoio"
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#1F3F7A] text-sm font-extrabold text-white shadow-sm transition hover:opacity-95"
-              >
-                <Stethoscope className="h-4 w-4" />
-                Abrir Painel Web (Profissional de Apoio)
-              </Link>
-              <Link
-                href="/mobile"
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#5A94D4]/40 bg-[#EAF2FB] text-xs font-extrabold text-[#1F3F7A] transition hover:bg-white"
-              >
-                <Smartphone className="h-4 w-4 text-[#5A94D4]" />
-                Abrir meu App Mobile
               </Link>
             </>
           ) : isFamilia && listaAlunos.length === 0 ? (

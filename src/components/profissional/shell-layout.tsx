@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -28,6 +29,7 @@ interface QuickStudent {
 }
 
 interface ShellProps {
+  isPlanoGratuito?: boolean;
   hasMasterBar?: boolean;
   userId: string;
   userEmail: string;
@@ -52,7 +54,7 @@ function getPageTitle(pathname: string): string {
   if (pathname.includes("/pei")) return "PEI Bimestral";
   if (pathname.startsWith("/profissional/criancas/")) return "Perfil da Criança";
   if (pathname.startsWith("/profissional/criancas")) return "Crianças";
-  return "Painel Geral";
+  return "Dashboard";
 }
 
 function getFormattedTodayPtBr(): string {
@@ -67,6 +69,7 @@ function getFormattedTodayPtBr(): string {
 }
 
 export function ProfissionalShellLayout({
+  isPlanoGratuito = false,
   hasMasterBar = false,
   userId,
   userEmail,
@@ -81,6 +84,43 @@ export function ProfissionalShellLayout({
   children,
 }: ShellProps) {
   const pathname = usePathname();
+
+  // Telemetria leve de uso de módulos (LGPD-safe: apenas rota/módulo + tempo estimado)
+  useEffect(() => {
+    if (!userId || !pathname) return;
+    const inicio = Date.now();
+    const mapaModulos: Record<string, string> = {
+      "/profissional/dashboard": "Dashboard",
+      "/profissional/criancas": "Crianças & Prontuários",
+      "/profissional/fila-validacao": "Fila de Validação",
+      "/profissional/curadoria-ia": "Curadoria IA",
+      "/profissional/bibliotecas": "Bibliotecas",
+      "/profissional/profissionais": "Profissionais",
+      "/profissional/convites": "Convites",
+      "/profissional/agenda": "Agenda",
+      "/profissional/administracao": "Administração & Plano",
+    };
+    const chave = Object.keys(mapaModulos).find((k) => pathname.startsWith(k));
+    const moduloNome = chave ? mapaModulos[chave] : "Painel Profissional";
+
+    const timer = setTimeout(async () => {
+      try {
+        const supa = createVerticeBrowserClient();
+        const segs = Math.max(10, Math.round((Date.now() - inicio) / 1000));
+        await supa.from("telemetria_uso_produto").insert({
+          usuario_id: userId,
+          papel: "profissional",
+          modulo: moduloNome,
+          rota: pathname.split("?")[0].slice(0, 80),
+          duracao_segundos: segs,
+        });
+      } catch {
+        // telemetria opcional
+      }
+    }, 10000);
+
+    return () => clearTimeout(timer);
+  }, [pathname, userId]);
   const [searchTerm, setSearchTerm] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [liveName, setLiveName] = useState(professionalName);
@@ -101,7 +141,7 @@ export function ProfissionalShellLayout({
   }, [searchTerm, quickStudents]);
 
   const navItems = [
-    { href: "/profissional/dashboard", label: "Painel Geral", icon: LayoutGrid },
+    { href: "/profissional/dashboard", label: "Dashboard", icon: LayoutGrid },
     {
       href: "/profissional/fila-validacao",
       label: "Fila de Validação",
@@ -115,12 +155,19 @@ export function ProfissionalShellLayout({
   { href: "/profissional/convites", label: "Convites", icon: Ticket },
     { href: "/profissional/agenda", label: "Agenda", icon: Calendar },
     { href: "/profissional/administracao", label: "Administração", icon: Settings },
-  ];
+  ].filter((item) => {
+    if (isPlanoGratuito) {
+      if (item.href === "/profissional/curadoria-ia" || item.href === "/profissional/fila-validacao") {
+        return false;
+      }
+    }
+    return true;
+  });
 
   return (
-    <div className="flex min-h-[calc(100vh-36px)] w-full bg-[var(--vertice-shell,#363636)] text-[var(--vertice-texto,#363636)]">
+    <div className={`flex ${hasMasterBar ? "h-[calc(100vh-36px)]" : "h-screen"} w-full overflow-hidden bg-[var(--vertice-shell,#363636)] text-[var(--vertice-texto,#363636)] print:block print:h-auto print:min-h-0 print:overflow-visible print:bg-white`}>
       {/* SIDEBAR FIXA À ESQUERDA (#363636) */}
-      <aside className={`sticky ${hasMasterBar ? "top-9 h-[calc(100vh-36px)]" : "top-0 h-screen"} flex w-56 shrink-0 flex-col justify-between bg-[var(--vertice-shell,#363636)] text-[#F3F3F3] select-none`}>
+      <aside className={`print:hidden sticky ${hasMasterBar ? "top-9 h-[calc(100vh-36px)]" : "top-0 h-screen"} flex w-56 shrink-0 flex-col justify-between bg-[var(--vertice-shell,#363636)] text-[#F3F3F3] select-none`}>
         <div>
           {/* Logo Vértice (2x e transparente) */}
           <div className="px-2 pt-3 pb-2 text-center">
@@ -192,10 +239,10 @@ export function ProfissionalShellLayout({
       </aside>
 
       {/* ÁREA DIREITA: HEADER FIXO (~92px) + MIOLO ARREDONDADO */}
-      <div className="flex min-w-0 flex-1 flex-col bg-[var(--vertice-shell,#363636)]">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--vertice-shell,#363636)] print:block print:overflow-visible print:bg-white">
         {/* HEADER FIXO */}
         <header
-          className={`sticky ${hasMasterBar ? "top-9" : "top-0"} z-40 flex h-[92px] shrink-0 items-center justify-between gap-4 px-6 text-white`}
+          className={`print:hidden sticky ${hasMasterBar ? "top-9" : "top-0"} z-40 flex h-[92px] shrink-0 items-center justify-between gap-4 px-6 text-white`}
           style={{
             background: "linear-gradient(90deg, #363636 0%, #3E4266 55%, #4845D2 100%)",
           }}
@@ -255,7 +302,7 @@ export function ProfissionalShellLayout({
         </header>
 
         {/* MIOLO ARREDONDADO */}
-        <main className="flex-1 overflow-y-auto rounded-tl-2xl bg-[var(--vertice-fundo,#F3F3F3)] p-5 shadow-inner transition-colors duration-200">
+        <main className="min-h-0 flex-1 overflow-y-auto rounded-tl-2xl bg-[var(--vertice-fundo,#F3F3F3)] p-5 shadow-inner transition-colors duration-200 print:overflow-visible print:rounded-none print:bg-white print:p-0 print:shadow-none">
           {children}
         </main>
       </div>

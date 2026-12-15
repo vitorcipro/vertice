@@ -238,6 +238,47 @@ export async function POST(request: Request) {
         .maybeSingle();
       alunoData = al as Record<string, unknown> | null;
       profDestinoId = (al?.profissional_responsavel_id as string | null) || null;
+      try {
+        const { data: medsAtivos } = await supabase
+          .from("medicamentos_aluno")
+          .select("nome_medicamento, dosagem, posologia_horarios, cuidados_alertas, medico_prescritor, crm_prescritor")
+          .eq("aluno_id", studentId)
+          .eq("ativo", true)
+          .order("criado_em", { ascending: false });
+        if (alunoData && Array.isArray(medsAtivos) && medsAtivos.length > 0) {
+          const resumoMeds = medsAtivos
+            .map((m: any) => `${m.nome_medicamento} (${m.dosagem}) — ${m.posologia_horarios}${m.cuidados_alertas ? ` | Cuidados: ${m.cuidados_alertas}` : ""}`)
+            .join("; ");
+          alunoData = { ...alunoData, medicacao_cuidados: resumoMeds };
+        }
+      } catch {
+        // tabela opcional
+      }
+      try {
+        const { data: laudosAtivos } = await supabase
+          .from("laudos_aluno")
+          .select("titulo, cid_codigo, diagnostico_resumo, resumo_ia, recomendacoes_pedagogicas, compartilhar_escola")
+          .eq("aluno_id", studentId)
+          .eq("ativo", true)
+          .order("data_emissao", { ascending: false })
+          .limit(3);
+        if (alunoData && Array.isArray(laudosAtivos) && laudosAtivos.length > 0) {
+          const isEscolaRole = effectiveRole === "professor";
+          const resumoLaudos = laudosAtivos
+            .filter((l: any) => !isEscolaRole || l.compartilhar_escola)
+            .map((l: any) =>
+              isEscolaRole
+                ? `${l.titulo}: ${l.recomendacoes_pedagogicas || "Sem recomendações pedagógicas específicas."}`
+                : `${l.titulo}${l.cid_codigo ? ` (CID ${l.cid_codigo})` : ""}: ${l.diagnostico_resumo || ""} ${l.resumo_ia || ""} ${l.recomendacoes_pedagogicas ? `| Recomendações: ${l.recomendacoes_pedagogicas}` : ""}`
+            )
+            .join(" || ");
+          if (resumoLaudos) {
+            alunoData = { ...alunoData, resumo_laudos_ia: resumoLaudos };
+          }
+        }
+      } catch {
+        // tabela opcional
+      }
     }
 
     async function registrarPosResposta(replyText: string, riscoFinal: AvaliacaoRisco = risco) {
@@ -604,6 +645,7 @@ export async function POST(request: Request) {
             nivel_suporte_global: alunoData.nivel_suporte_global,
             progresso_metas_atual: alunoData.progresso_metas_atual,
             status_resumo: alunoData.status_resumo,
+            resumo_laudos_ia: alunoData.resumo_laudos_ia || null,
           })}\n` +
           `Metas ativas: ${JSON.stringify(metasRes.data || [])}\n` +
           `Últimos relatos: ${JSON.stringify(relatosRes.data || [])}\n` +
@@ -784,6 +826,24 @@ export async function POST(request: Request) {
 
     if (!response) {
       throw lastErr || new Error("Nenhum modelo Gemini disponível respondeu.");
+    }
+
+    try {
+      const um = (response as any)?.usageMetadata;
+      const tIn = Number(um?.promptTokenCount || Math.max(300, Math.round(contextBlock.length / 4)));
+      const tOut = Number(um?.candidatesTokenCount || 250);
+      const costUsd = (tIn / 1_000_000) * 0.3 + (tOut / 1_000_000) * 2.5;
+      const { data: uData } = await supabase.auth.getUser();
+      await supabase.from("telemetria_uso_ia").insert({
+        usuario_id: uData?.user?.id || null,
+        origem: "agent_chat",
+        modelo: modelsToTry[0] || "gemini-2.5-flash",
+        tokens_input: tIn,
+        tokens_output: tOut,
+        custo_estimado_usd: costUsd,
+      });
+    } catch {
+      // telemetria opcional
     }
 
     const rawReply =

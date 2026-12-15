@@ -20,7 +20,7 @@ type PapelCodigoFamilia = "profissional_responsavel" | "profissional_apoio" | "p
 
 function formatarPapelLabel(papel?: string): string {
   const p = (papel || "").toLowerCase();
-  if (p === "profissional_apoio") return "Profissional de Apoio";
+  if (p === "profissional_apoio") return "Equipe Multidisciplinar";
   if (p === "profissional_responsavel" || p === "profissional") return "Profissional Responsável";
   if (p === "professor") return "Professor / Escola";
   if (p === "pai") return "Família / Responsável";
@@ -332,7 +332,7 @@ export default function PaginaConvite() {
                     Profissional Responsável (coordena o PEI)
                   </option>
                   <option value="profissional_apoio">
-                    Profissional de Apoio (Fono, TO, Psicólogo, etc.)
+                    Equipe Multidisciplinar (Fono, TO, Psicólogo, etc.)
                   </option>
                   <option value="professor">Professor / Escola (AEE)</option>
                 </select>

@@ -4,11 +4,12 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Radar,
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  XAxis,
+  YAxis,
+  LabelList,
   ResponsiveContainer,
   Tooltip,
   Legend,
@@ -33,6 +34,7 @@ import {
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { VerticeMarkdown } from "@/components/vertice-markdown";
+import { VerticeLogo } from "@/components/vertice-logo";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface PeiProps {
@@ -45,6 +47,9 @@ interface PeiProps {
   especialistas: any[];
   rotinasFamiliares?: any[];
   evidenciasSemana?: any[];
+  medicamentos?: any[];
+  coordenadorInfo?: any;
+  somenteLeitura?: boolean;
   usuarioAtualId: string;
 }
 
@@ -94,12 +99,18 @@ export function PeiBimestralClient({
   especialistas,
   rotinasFamiliares = [],
   evidenciasSemana = [],
+  medicamentos = [],
+  coordenadorInfo = null,
+  somenteLeitura = false,
   usuarioAtualId,
 }: PeiProps) {
   const router = useRouter();
-  const [secaoAberta, setSecaoAberta] = useState<string>(secoes[1]?.id || secoes[0]?.id || "");
+  const [secaoAberta, setSecaoAberta] = useState<string>(secoes[0]?.id || "");
   const [toast, setToast] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [modalPrintAberto, setModalPrintAberto] = useState(false);
+  const [modoImpressao, setModoImpressao] = useState<"completo" | "escola">("completo");
+  const [incluirMedicacaoPrint, setIncluirMedicacaoPrint] = useState(true);
 
   // Assistente IA embutido no PEI
   const [iaMsg, setIaMsg] = useState("");
@@ -146,9 +157,50 @@ export function PeiBimestralClient({
   // Estado local editável das seções do PEI
   const [secState, setSecState] = useState<Record<string, any>>(() => {
     const map: Record<string, any> = {};
+    const secBarLeg = secoes.find((x) => {
+      const t = `${x.secao_chave || ""} ${x.titulo || ""}`.toLowerCase();
+      return t.includes("barreira") && !t.includes("escol");
+    });
+    const secCasoOrig = secoes.find((x) => {
+      const t = `${x.secao_chave || ""} ${x.titulo || ""}`.toLowerCase();
+      return t.includes("estudo") || t.includes("caso") || Number(x.ordem) === 1;
+    });
+    const secEscOrig = secoes.find((x) => {
+      const t = `${x.secao_chave || ""} ${x.titulo || ""}`.toLowerCase();
+      return t.includes("escol");
+    });
+
     for (const s of secoes) {
+      let barreirasInit = Array.isArray(s.barreiras_mapeadas) ? [...s.barreiras_mapeadas] : [];
+      let estrategiasInit = Array.isArray(s.estrategias_dua) ? [...s.estrategias_dua] : [];
+      let recursosInit = Array.isArray(s.recursos_ta) ? [...s.recursos_ta] : [];
+      let rascunhoInit = s.rascunho_ia || "";
+
+      // Traz barreiras mapeadas da antiga seção 2 para a Seção 1 (Estudo de Caso & Barreiras)
+      if (secCasoOrig && s.id === secCasoOrig.id && secBarLeg && secBarLeg.id !== s.id) {
+        const legBars = Array.isArray(secBarLeg.barreiras_mapeadas) ? secBarLeg.barreiras_mapeadas : [];
+        barreirasInit = Array.from(new Set([...barreirasInit, ...legBars]));
+      }
+
+      // Traz estratégias DUA, TA e síntese da antiga seção 2 para a Seção 2 unificada (Escola & DUA)
+      if (secEscOrig && s.id === secEscOrig.id && secBarLeg && secBarLeg.id !== s.id) {
+        const legEst = Array.isArray(secBarLeg.estrategias_dua) ? secBarLeg.estrategias_dua : [];
+        const legRec = Array.isArray(secBarLeg.recursos_ta) ? secBarLeg.recursos_ta : [];
+        estrategiasInit = Array.from(new Set([...estrategiasInit, ...legEst]));
+        recursosInit = Array.from(new Set([...recursosInit, ...legRec]));
+        if (secBarLeg.rascunho_ia && !rascunhoInit.includes(secBarLeg.rascunho_ia)) {
+          rascunhoInit = rascunhoInit
+            ? `${rascunhoInit}\n\n${secBarLeg.rascunho_ia}`
+            : secBarLeg.rascunho_ia;
+        }
+      }
+
       map[s.id] = {
         ...s,
+        rascunho_ia: rascunhoInit,
+        barreiras_mapeadas: barreirasInit,
+        estrategias_dua: estrategiasInit,
+        recursos_ta: recursosInit,
         novaBarreira: "",
         novaEstrategia: "",
         novoRecurso: "",
@@ -191,8 +243,101 @@ export function PeiBimestralClient({
   const escolaAmbiente = metricasAmbiente.filter((m) => m.tipo_painel === "escola_ambiente");
   const casaRotina = metricasAmbiente.filter((m) => m.tipo_painel === "casa_rotina");
 
-  const aprovadasCount = Object.values(secState).filter((s) => s.status_revisao === "aprovado").length;
-  const totalSecoes = secoes.length || 5;
+  // ==========================================================================
+  // UNIFICAÇÃO DOS 4 ACORDEONS DO PEI (elimina repetições e preserva os 5
+  // registros legados no banco de dados sem necessidade de alterar o schema)
+  // ==========================================================================
+  const secoesOrdenadas = [...secoes].sort((a, b) => Number(a.ordem || 0) - Number(b.ordem || 0));
+
+  const secCaso =
+    secoesOrdenadas.find((s) => {
+      const t = `${s.secao_chave || ""} ${s.titulo || ""}`.toLowerCase();
+      return t.includes("estudo") || t.includes("caso") || Number(s.ordem) === 1;
+    }) || secoesOrdenadas[0];
+
+  const secBarreirasLegada = secoesOrdenadas.find((s) => {
+    if (s.id === secCaso?.id) return false;
+    const t = `${s.secao_chave || ""} ${s.titulo || ""}`.toLowerCase();
+    return t.includes("barreira") && !t.includes("escol");
+  });
+
+  const secEscola =
+    secoesOrdenadas.find((s) => {
+      if (s.id === secCaso?.id) return false;
+      const t = `${s.secao_chave || ""} ${s.titulo || ""}`.toLowerCase();
+      return t.includes("escol");
+    }) || secBarreirasLegada;
+
+  const secFamilia = secoesOrdenadas.find((s) => {
+    const t = `${s.secao_chave || ""} ${s.titulo || ""}`.toLowerCase();
+    return t.includes("famil") || t.includes("casa");
+  });
+
+  const secRede = secoesOrdenadas.find((s) => {
+    const t = `${s.secao_chave || ""} ${s.titulo || ""}`.toLowerCase();
+    return t.includes("suport") || t.includes("rede") || t.includes("equipe");
+  });
+
+  type TipoAcordeonPei = "caso" | "escola" | "familia" | "rede";
+  const acordeonsUnificados: Array<{
+    key: TipoAcordeonPei;
+    numero: number;
+    titulo: string;
+    subtitulo: string;
+    primaryId: string;
+    extraIds: string[];
+  }> = [];
+
+  if (secCaso) {
+    acordeonsUnificados.push({
+      key: "caso",
+      numero: 1,
+      titulo: "Estudo de Caso & Barreiras",
+      subtitulo: secCaso.subtitulo || "Síntese funcional e barreiras mapeadas",
+      primaryId: secCaso.id,
+      extraIds: [],
+    });
+  }
+  if (secEscola) {
+    const extras =
+      secBarreirasLegada && secBarreirasLegada.id !== secEscola.id
+        ? [secBarreirasLegada.id]
+        : [];
+    acordeonsUnificados.push({
+      key: "escola",
+      numero: 2,
+      titulo: "Ambiente Escolar & Adaptações (DUA)",
+      subtitulo: "4 Pilares DUA, Estratégias em Sala e Tecnologia Assistiva",
+      primaryId: secEscola.id,
+      extraIds: extras,
+    });
+  }
+  if (secFamilia) {
+    acordeonsUnificados.push({
+      key: "familia",
+      numero: 3,
+      titulo: "Ambiente Familiar & Rotinas",
+      subtitulo: secFamilia.subtitulo || "Orientações para casa e rotinas opcionais",
+      primaryId: secFamilia.id,
+      extraIds: [],
+    });
+  }
+  if (secRede) {
+    acordeonsUnificados.push({
+      key: "rede",
+      numero: 4,
+      titulo: "Rede Multidisciplinar & Encaminhamentos",
+      subtitulo: "Indicação e convite de especialistas",
+      primaryId: secRede.id,
+      extraIds: [],
+    });
+  }
+
+  const aprovadasCount = acordeonsUnificados.filter((ac) => {
+    const st = secState[ac.primaryId];
+    return st?.status_revisao === "aprovado";
+  }).length;
+  const totalSecoes = acordeonsUnificados.length || 4;
   const podeAprovarPlano = totalSecoes > 0 && aprovadasCount >= totalSecoes;
 
   // Contagem real de evidências recebidas recentemente (Pais, Escola e Aluno)
@@ -314,7 +459,7 @@ export function PeiBimestralClient({
     notify("Rotina removida.");
   }
 
-  async function salvarSecao(secId: string, aprovar = false) {
+  async function salvarSecao(secId: string, aprovar = false, extraIds: string[] = []) {
     const s = secState[secId];
     if (!s) return;
     setSalvando(true);
@@ -342,6 +487,21 @@ export function PeiBimestralClient({
       .eq("id", secId);
 
     setSalvando(false);
+    if (!error && extraIds.length > 0) {
+      await supabase
+        .from("secoes_pei")
+        .update({
+          status_revisao: novoStatus,
+          estrategias_dua: s.estrategias_dua,
+          recursos_ta: s.recursos_ta,
+          dua_execucao_json: s.dua_execucao_json || null,
+          aprovado_em: aprovar ? new Date().toISOString() : s.aprovado_em,
+          aprovado_por: aprovar ? usuarioAtualId : s.aprovado_por,
+          ultima_edicao_em: new Date().toISOString(),
+        })
+        .in("id", extraIds);
+    }
+
     if (error) {
       alert("Erro ao salvar seção: " + error.message);
     } else {
@@ -447,7 +607,8 @@ export function PeiBimestralClient({
   }
 
   return (
-    <div className="min-h-screen w-full bg-[var(--vertice-fundo,#F5F7FA)] p-6 text-[var(--vertice-texto,#1E293B)]">
+    <>
+    <div className="print:hidden min-h-screen w-full bg-[var(--vertice-fundo,#F5F7FA)] p-6 text-[var(--vertice-texto,#1E293B)]">
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white shadow-lg">
           <CheckCircle2 className="h-4 w-4" />
@@ -492,25 +653,27 @@ export function PeiBimestralClient({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            onClick={() => setModalPrintAberto(true)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#1F3F7A]/30 bg-white px-3.5 py-2 text-xs font-bold text-[#1F3F7A] hover:bg-[#EAF2FB]"
           >
-            <Printer className="h-3.5 w-3.5" />
-            PDF / Imprimir
+            <Printer className="h-3.5 w-3.5 text-[#5A94D4]" />
+            PDF / Imprimir Relatório
           </button>
-          <button
-            type="button"
-            disabled={!podeAprovarPlano || salvando}
-            onClick={aprovarPlanoInteiro}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white transition ${
-              podeAprovarPlano
-                ? "cursor-pointer bg-emerald-700 hover:bg-emerald-800"
-                : "cursor-not-allowed bg-slate-400"
-            }`}
-          >
-            {!podeAprovarPlano && <Lock className="h-3.5 w-3.5" />}
-            Aprovar Plano ({aprovadasCount}/{totalSecoes})
-          </button>
+          {!somenteLeitura && (
+            <button
+              type="button"
+              disabled={!podeAprovarPlano || salvando}
+              onClick={aprovarPlanoInteiro}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white transition ${
+                podeAprovarPlano
+                  ? "cursor-pointer bg-emerald-700 hover:bg-emerald-800"
+                  : "cursor-not-allowed bg-slate-400"
+              }`}
+            >
+              {!podeAprovarPlano && <Lock className="h-3.5 w-3.5" />}
+              Aprovar Plano ({aprovadasCount}/{totalSecoes})
+            </button>
+          )}
         </div>
       </header>
 
@@ -633,56 +796,154 @@ export function PeiBimestralClient({
 
         {/* COLUNA PRINCIPAL DIREITA */}
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          {/* 2 GRÁFICOS DE RADAR LADO A LADO */}
+          {/* 2 GRÁFICOS DE BARRAS HORIZONTAIS LADO A LADO (0 A 5) */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <h3 className="mb-2 text-center text-sm font-bold text-[#1B4965]">
-                Perfil Funcional (0 a 5)
-              </h3>
-              <div className="h-[270px] w-full">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#1B4965]">
+                  Perfil Funcional — Comparativo de Ciclo
+                </h3>
+              </div>
+              <div
+                style={{ height: Math.max(250, radarFuncional.length * 46 + 44) }}
+                className="w-full"
+              >
                 {radarFuncional.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <RadarChart data={radarFuncional}>
-                      <PolarGrid />
-                      <PolarAngleAxis dataKey="eixo" tick={{ fontSize: 10 }} />
-                      <PolarRadiusAxis angle={30} domain={[0, 5]} tick={{ fontSize: 10 }} />
-                      <Radar name="Período Passado" dataKey="Passado" stroke="#14B8A6" fill="#14B8A6" fillOpacity={0.25} />
-                      <Radar name="Período Atual" dataKey="Atual" stroke="#6366F1" fill="#6366F1" fillOpacity={0.35} />
-                      <Tooltip />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                    </RadarChart>
+                    <BarChart
+                      data={radarFuncional}
+                      layout="vertical"
+                      margin={{ top: 6, right: 32, left: 8, bottom: 6 }}
+                      barGap={4}
+                      barCategoryGap="24%"
+                    >
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E2E8F0" />
+                      <XAxis
+                        type="number"
+                        domain={[0, 5]}
+                        ticks={[0, 1, 2, 3, 4, 5]}
+                        tick={{ fontSize: 10, fill: "#64748B" }}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="eixo"
+                        width={122}
+                        tick={{ fontSize: 11, fill: "#1E293B", fontWeight: 600 }}
+                      />
+                      <Tooltip
+                        formatter={(value: any) => [`${Number(value).toFixed(1)} / 5`, ""]}
+                        contentStyle={{
+                          borderRadius: 12,
+                          borderColor: "#CBD5E1",
+                          fontSize: 11,
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
+                      <Bar
+                        name="Período Passado"
+                        dataKey="Passado"
+                        fill="#94A3B8"
+                        radius={[0, 6, 6, 0]}
+                        barSize={11}
+                      />
+                      <Bar
+                        name="Período Atual"
+                        dataKey="Atual"
+                        fill="#1F3F7A"
+                        radius={[0, 6, 6, 0]}
+                        barSize={13}
+                      >
+                        <LabelList
+                          dataKey="Atual"
+                          position="right"
+                          style={{ fontSize: 10, fontWeight: 700, fill: "#1F3F7A" }}
+                        />
+                      </Bar>
+                    </BarChart>
                   </ResponsiveContainer>
                 ) : (
                   <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                    Notas do radar ainda não preenchidas para este plano.
+                    Notas de avaliação ainda não preenchidas para este plano.
                   </div>
                 )}
               </div>
+              <p className="mt-2 border-t border-slate-100 pt-2 text-center text-[10px] text-slate-500">
+                Escala clínica: <strong>1</strong> = Apoio intenso • <strong>3</strong> = Em desenvolvimento • <strong>5</strong> = Autonomia consolidada
+              </p>
             </section>
 
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <h3 className="mb-2 text-center text-sm font-bold text-[#1B4965]">
-                Aprendizagem e Cognição (0 a 5)
-              </h3>
-              <div className="h-[270px] w-full">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#1B4965]">
+                  Aprendizagem e Cognição — Comparativo de Ciclo
+                </h3>
+              </div>
+              <div
+                style={{ height: Math.max(250, radarAprendizagem.length * 46 + 44) }}
+                className="w-full"
+              >
                 {radarAprendizagem.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <RadarChart data={radarAprendizagem}>
-                      <PolarGrid />
-                      <PolarAngleAxis dataKey="eixo" tick={{ fontSize: 10 }} />
-                      <PolarRadiusAxis angle={30} domain={[0, 5]} tick={{ fontSize: 10 }} />
-                      <Radar name="Período Passado" dataKey="Passado" stroke="#14B8A6" fill="#14B8A6" fillOpacity={0.25} />
-                      <Radar name="Período Atual" dataKey="Atual" stroke="#6366F1" fill="#6366F1" fillOpacity={0.35} />
-                      <Tooltip />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                    </RadarChart>
+                    <BarChart
+                      data={radarAprendizagem}
+                      layout="vertical"
+                      margin={{ top: 6, right: 32, left: 8, bottom: 6 }}
+                      barGap={4}
+                      barCategoryGap="24%"
+                    >
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E2E8F0" />
+                      <XAxis
+                        type="number"
+                        domain={[0, 5]}
+                        ticks={[0, 1, 2, 3, 4, 5]}
+                        tick={{ fontSize: 10, fill: "#64748B" }}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="eixo"
+                        width={122}
+                        tick={{ fontSize: 11, fill: "#1E293B", fontWeight: 600 }}
+                      />
+                      <Tooltip
+                        formatter={(value: any) => [`${Number(value).toFixed(1)} / 5`, ""]}
+                        contentStyle={{
+                          borderRadius: 12,
+                          borderColor: "#CBD5E1",
+                          fontSize: 11,
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
+                      <Bar
+                        name="Período Passado"
+                        dataKey="Passado"
+                        fill="#94A3B8"
+                        radius={[0, 6, 6, 0]}
+                        barSize={11}
+                      />
+                      <Bar
+                        name="Período Atual"
+                        dataKey="Atual"
+                        fill="#5A94D4"
+                        radius={[0, 6, 6, 0]}
+                        barSize={13}
+                      >
+                        <LabelList
+                          dataKey="Atual"
+                          position="right"
+                          style={{ fontSize: 10, fontWeight: 700, fill: "#1F3F7A" }}
+                        />
+                      </Bar>
+                    </BarChart>
                   </ResponsiveContainer>
                 ) : (
                   <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                    Notas do radar ainda não preenchidas para este plano.
+                    Notas de avaliação ainda não preenchidas para este plano.
                   </div>
                 )}
               </div>
+              <p className="mt-2 border-t border-slate-100 pt-2 text-center text-[10px] text-slate-500">
+                Escala clínica: <strong>1</strong> = Apoio intenso • <strong>3</strong> = Em desenvolvimento • <strong>5</strong> = Autonomia consolidada
+              </p>
             </section>
           </div>
 
@@ -700,19 +961,21 @@ export function PeiBimestralClient({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={gerandoEstudo}
-                onClick={gerarEstudoDeCasoIa}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {gerandoEstudo
-                  ? "Gerando Estudo..."
-                  : estudoCaso
-                  ? "Atualizar Estudo de Caso"
-                  : "Gerar Estudo de Caso com IA"}
-              </button>
+              {!somenteLeitura && (
+                <button
+                  type="button"
+                  disabled={gerandoEstudo}
+                  onClick={gerarEstudoDeCasoIa}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {gerandoEstudo
+                    ? "Gerando Estudo..."
+                    : estudoCaso
+                    ? "Atualizar Estudo de Caso"
+                    : "Gerar Estudo de Caso com IA"}
+                </button>
+              )}
             </div>
 
             {poucosRelatosEstudo && (
@@ -758,7 +1021,8 @@ export function PeiBimestralClient({
             )}
           </section>
 
-          {/* ASSISTENTE IA DO PEI */}
+          {/* ASSISTENTE IA DO PEI (apenas para coordenação do plano) */}
+          {!somenteLeitura && (
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
             <form onSubmit={perguntarIaPei} className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-[#1B4965]">
@@ -786,6 +1050,7 @@ export function PeiBimestralClient({
               </div>
             )}
           </section>
+          )}
 
           {/* BLOCO DE METAS BIMESTRAIS (M-) E CONSOLIDAÇÃO DE CICLO */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -834,15 +1099,17 @@ export function PeiBimestralClient({
                       <span className="text-base font-bold text-[#1B4965]">
                         {Math.round(Number(m.progresso_percentual || 0))}%
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSimSemanaMetaId(simSemanaMetaId === m.id ? null : m.id)
-                        }
-                        className="cursor-pointer rounded-lg border border-[#1B4965]/30 bg-white px-2.5 py-1 text-[11px] font-bold text-[#1B4965] hover:bg-[#EAF2FB]"
-                      >
-                        Consolidar Evolução / Revisar Ciclo
-                      </button>
+                      {!somenteLeitura && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSimSemanaMetaId(simSemanaMetaId === m.id ? null : m.id)
+                          }
+                          className="cursor-pointer rounded-lg border border-[#1B4965]/30 bg-white px-2.5 py-1 text-[11px] font-bold text-[#1B4965] hover:bg-[#EAF2FB]"
+                        >
+                          Consolidar Evolução / Revisar Ciclo
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -981,16 +1248,18 @@ export function PeiBimestralClient({
                       <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs">
                         <div className="mb-1 flex items-center justify-between">
                           <p className="font-bold text-[#1B4965]">Análise de Causa (Própria)</p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditCausaMetaId(m.id);
-                              setCausaTexto(m.analise_causa_propria || "");
-                            }}
-                            className="cursor-pointer font-semibold text-[#2A6F97] hover:underline"
-                          >
-                            {m.analise_causa_propria ? "Editar" : "Inserir Análise"}
-                          </button>
+                          {!somenteLeitura && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditCausaMetaId(m.id);
+                                setCausaTexto(m.analise_causa_propria || "");
+                              }}
+                              className="cursor-pointer font-semibold text-[#2A6F97] hover:underline"
+                            >
+                              {m.analise_causa_propria ? "Editar" : "Inserir Análise"}
+                            </button>
+                          )}
                         </div>
                         {editCausaMetaId === m.id ? (
                           <div className="space-y-2">
@@ -1021,45 +1290,50 @@ export function PeiBimestralClient({
             </div>
           </section>
 
-          {/* ACORDEÃO DAS 5 SEÇÕES DO PEI (DUA ESCOLA + ROTINAS FAMÍLIA + SUPORTE MULTIDISCIPLINAR) */}
+          {/* ACORDEÃO ENXUTO DAS 4 SEÇÕES UNIFICADAS DO PEI (SEM REPETIÇÕES) */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="mb-4 text-base font-bold text-[#1B4965]">
-              Revisão do Plano Educacional Individual (PEI) — Curadoria &amp; Despacho
-            </h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[#1B4965]">
+                  Revisão do Plano Educacional Individual (PEI) — Curadoria &amp; Despacho
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Estrutura consolidada em 4 blocos claros: cada informação aparece uma única vez no plano.
+                </p>
+              </div>
+              <span className="rounded-full bg-[#EAF2FB] px-3 py-1 text-xs font-extrabold text-[#1F3F7A]">
+                {aprovadasCount}/{totalSecoes} blocos aprovados
+              </span>
+            </div>
 
             <div className="space-y-2.5">
-              {secoes.map((secOrig) => {
-                const s = secState[secOrig.id] || secOrig;
-                const aberta = secaoAberta === s.id;
+              {acordeonsUnificados.map((ac) => {
+                const s = secState[ac.primaryId];
+                if (!s) return null;
+                const aberta = secaoAberta === ac.primaryId;
                 const aprovada = s.status_revisao === "aprovado";
-                const tituloLow = `${s.secao_chave || ""} ${s.titulo || ""}`.toLowerCase();
-                const isSecaoEscola = s.ordem === 2 || tituloLow.includes("escol");
-                const isSecaoFamilia = s.ordem === 3 || tituloLow.includes("famil") || tituloLow.includes("casa");
-                const isSecaoSuporte = s.ordem === 5 || tituloLow.includes("suport") || tituloLow.includes("rede");
 
                 return (
-                  <div key={s.id} className="overflow-hidden rounded-xl border border-slate-200">
+                  <div key={ac.primaryId} className="overflow-hidden rounded-xl border border-slate-200">
                     <button
                       type="button"
-                      onClick={() => setSecaoAberta(aberta ? "" : s.id)}
+                      onClick={() => setSecaoAberta(aberta ? "" : ac.primaryId)}
                       className="flex w-full cursor-pointer items-center justify-between bg-slate-50 px-4 py-3 text-left hover:bg-slate-100"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {aberta ? (
                           <ChevronDown className="h-4 w-4 text-slate-500" />
                         ) : (
                           <ChevronRight className="h-4 w-4 text-slate-500" />
                         )}
                         <span className="text-sm font-bold text-slate-900">
-                          {s.ordem}. {isSecaoSuporte ? "Necessidade de Suporte & Equipe de Apoio" : s.titulo}
+                          {ac.numero}. {ac.titulo}
                         </span>
-                        <span className="text-xs text-slate-500">
-                          [{isSecaoSuporte ? "Indicação e convite de especialistas" : s.subtitulo}]
-                        </span>
+                        <span className="text-xs text-slate-500">[{ac.subtitulo}]</span>
                       </div>
 
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${
                           aprovada
                             ? "bg-emerald-100 text-emerald-800"
                             : "bg-amber-100 text-amber-800"
@@ -1071,109 +1345,369 @@ export function PeiBimestralClient({
 
                     {aberta && (
                       <div className="space-y-4 bg-white p-4 text-xs">
-                        {/* 4 Checkboxes de Visibilidade */}
-                        <div className="flex flex-wrap items-center gap-4 rounded-xl bg-slate-50 p-3">
-                          <span className="font-bold text-[#1B4965]">Visível para:</span>
-                          {[
-                            { field: "visivel_escola", label: "Escola" },
-                            { field: "visivel_familia", label: "Família" },
-                            { field: "visivel_terapeutas", label: "Equipe de Apoio" },
-                            { field: "visivel_aluno", label: "Aluno" },
-                          ].map((chk) => (
-                            <label key={chk.field} className="flex cursor-pointer items-center gap-1.5 font-medium">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(s[chk.field])}
-                                onChange={(e) =>
-                                  setSecState((prev) => ({
-                                    ...prev,
-                                    [s.id]: { ...prev[s.id], [chk.field]: e.target.checked },
-                                  }))
-                                }
-                                className="h-4 w-4 rounded accent-[#1B4965]"
-                              />
-                              {chk.label}
-                            </label>
-                          ))}
-                        </div>
+                        {/* Visibilidade */}
+                        {somenteLeitura ? (
+                          <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5">
+                            <span className="font-bold text-[#1B4965]">Compartilhado com:</span>
+                            {[
+                              { field: "visivel_escola", label: "Escola" },
+                              { field: "visivel_familia", label: "Família" },
+                              { field: "visivel_terapeutas", label: "Equipe Multidisciplinar" },
+                              { field: "visivel_aluno", label: "Aluno" },
+                            ]
+                              .filter((chk) => Boolean(s[chk.field]))
+                              .map((chk) => (
+                                <span
+                                  key={chk.field}
+                                  className="rounded-full bg-[#EAF2FB] px-2.5 py-0.5 text-[11px] font-bold text-[#1F3F7A]"
+                                >
+                                  {chk.label}
+                                </span>
+                              ))}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-4 rounded-xl bg-slate-50 p-3">
+                            <span className="font-bold text-[#1B4965]">Visível para:</span>
+                            {[
+                              { field: "visivel_escola", label: "Escola" },
+                              { field: "visivel_familia", label: "Família" },
+                              { field: "visivel_terapeutas", label: "Equipe Multidisciplinar" },
+                              { field: "visivel_aluno", label: "Aluno" },
+                            ].map((chk) => (
+                              <label key={chk.field} className="flex cursor-pointer items-center gap-1.5 font-medium">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(s[chk.field])}
+                                  onChange={(e) =>
+                                    setSecState((prev) => ({
+                                      ...prev,
+                                      [s.id]: { ...prev[s.id], [chk.field]: e.target.checked },
+                                    }))
+                                  }
+                                  className="h-4 w-4 rounded accent-[#1B4965]"
+                                />
+                                {chk.label}
+                              </label>
+                            ))}
+                          </div>
+                        )}
 
-                        {/* Rascunho IA + Botão Reescrever */}
+                        {/* Rascunho / Síntese */}
                         <div>
                           <div className="mb-1.5 flex items-center justify-between">
-                            <span className="font-bold text-slate-700">Rascunho / Síntese da Seção</span>
-                            <button
-                              type="button"
-                              disabled={salvando}
-                              onClick={() => reescreverSecaoComIa(s.id)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700 hover:bg-indigo-100"
-                            >
-                              <Sparkles className="h-3.5 w-3.5" />
-                              Reescrever com IA
-                            </button>
+                            <span className="font-bold text-slate-700">
+                              {somenteLeitura ? "Síntese da Seção" : "Rascunho / Síntese da Seção"}
+                            </span>
+                            {!somenteLeitura && (
+                              <button
+                                type="button"
+                                disabled={salvando}
+                                onClick={() => reescreverSecaoComIa(s.id)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700 hover:bg-indigo-100"
+                              >
+                                <Sparkles className="h-3.5 w-3.5" />
+                                Reescrever com IA
+                              </button>
+                            )}
                           </div>
-                          <textarea
-                            rows={3}
-                            value={s.rascunho_ia || ""}
-                            onChange={(e) =>
-                              setSecState((prev) => ({
-                                ...prev,
-                                [s.id]: { ...prev[s.id], rascunho_ia: e.target.value },
-                              }))
-                            }
-                            className="w-full rounded-xl border border-slate-200 p-3 text-xs leading-relaxed"
-                          />
+                          {somenteLeitura ? (
+                            <div className="whitespace-pre-line rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs leading-relaxed text-slate-700">
+                              {s.rascunho_ia || "Nenhuma síntese registrada nesta seção."}
+                            </div>
+                          ) : (
+                            <textarea
+                              rows={3}
+                              value={s.rascunho_ia || ""}
+                              onChange={(e) =>
+                                setSecState((prev) => ({
+                                  ...prev,
+                                  [s.id]: { ...prev[s.id], rascunho_ia: e.target.value },
+                                }))
+                              }
+                              className="w-full rounded-xl border border-slate-200 p-3 text-xs leading-relaxed"
+                            />
+                          )}
                         </div>
 
-                        {/* ============================================================
-                            BLOCO EXCLUSIVO SEÇÃO ESCOLAR: EXECUÇÃO CURRICULAR DUA (4 PILARES)
-                           ============================================================ */}
-                        {isSecaoEscola && (
-                          <div className="rounded-2xl border border-[#5A94D4]/40 bg-[#EAF2FB]/45 p-4 space-y-3">
-                            <div className="flex items-center gap-2">
-                              <GraduationCap className="h-4 w-4 text-[#1F3F7A]" />
-                              <p className="font-extrabold text-[#1F3F7A]">
-                                Execução Curricular — Adaptação DUA (4 Pilares)
-                              </p>
-                            </div>
-                            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                              {[
-                                { k: "apresentacao", label: "1. Apresentação (como o conteúdo chega)" },
-                                { k: "resposta", label: "2. Resposta (como o aluno demonstra o que sabe)" },
-                                { k: "tempo", label: "3. Tempo (blocos, pausas e prazos)" },
-                                { k: "ambiente", label: "4. Ambiente (assento, som, luz e sinal de pausa)" },
-                              ].map((pilar) => (
-                                <div key={pilar.k} className="rounded-xl bg-white p-2.5 border border-[#5A94D4]/20">
-                                  <label className="mb-1 block text-[11px] font-bold text-[#1F3F7A]">
-                                    {pilar.label}
-                                  </label>
-                                  <textarea
-                                    rows={2}
-                                    value={s.dua_execucao_json?.[pilar.k] || ""}
+                        {/* BLOCO 1 EXCLUSIVO: BARREIRAS MAPEADAS */}
+                        {ac.key === "caso" && (
+                          <div>
+                            <p className="mb-1.5 font-bold text-slate-700">
+                              Barreiras Mapeadas (valem para todos os ambientes)
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(s.barreiras_mapeadas || []).length === 0 && somenteLeitura ? (
+                                <span className="text-slate-400">Nenhuma barreira registrada no PEI.</span>
+                              ) : (
+                                (s.barreiras_mapeadas || []).map((b: string) =>
+                                  somenteLeitura ? (
+                                    <span
+                                      key={b}
+                                      className="rounded-full bg-rose-50 px-2.5 py-1 font-medium text-rose-700"
+                                    >
+                                      {b}
+                                    </span>
+                                  ) : (
+                                    <button
+                                      key={b}
+                                      type="button"
+                                      onClick={() =>
+                                        setSecState((prev) => ({
+                                          ...prev,
+                                          [s.id]: {
+                                            ...prev[s.id],
+                                            barreiras_mapeadas: (prev[s.id].barreiras_mapeadas || []).filter(
+                                              (x: string) => x !== b
+                                            ),
+                                          },
+                                        }))
+                                      }
+                                      className="cursor-pointer rounded-full bg-rose-50 px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-100"
+                                    >
+                                      {b} ×
+                                    </button>
+                                  )
+                                )
+                              )}
+                              {!somenteLeitura && (
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    value={s.novaBarreira || ""}
                                     onChange={(e) =>
+                                      setSecState((prev) => ({
+                                        ...prev,
+                                        [s.id]: { ...prev[s.id], novaBarreira: e.target.value },
+                                      }))
+                                    }
+                                    placeholder="+ Nova barreira"
+                                    className="w-40 rounded-full border border-slate-200 px-2.5 py-1 text-xs"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!s.novaBarreira?.trim()) return;
                                       setSecState((prev) => ({
                                         ...prev,
                                         [s.id]: {
                                           ...prev[s.id],
-                                          dua_execucao_json: {
-                                            ...(prev[s.id].dua_execucao_json || {}),
-                                            [pilar.k]: e.target.value,
-                                          },
+                                          barreiras_mapeadas: [
+                                            ...(prev[s.id].barreiras_mapeadas || []),
+                                            s.novaBarreira.trim(),
+                                          ],
+                                          novaBarreira: "",
                                         },
-                                      }))
-                                    }
-                                    className="w-full rounded-lg border border-slate-200 p-2 text-xs"
-                                  />
+                                      }));
+                                    }}
+                                    className="cursor-pointer rounded-full bg-slate-200 p-1 hover:bg-slate-300"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                  </button>
                                 </div>
-                              ))}
+                              )}
                             </div>
                           </div>
                         )}
 
-                        {/* ============================================================
-                            BLOCO EXCLUSIVO SEÇÃO FAMILIAR: QUADRO OPCIONAL DE ROTINAS FAMILIARES
-                           ============================================================ */}
-                        {isSecaoFamilia && (
-                          <div className="rounded-2xl border border-[#A99BE8]/60 bg-[#EAF2FB]/40 p-4 space-y-3">
+                        {/* BLOCO 2 EXCLUSIVO: AMBIENTE ESCOLAR + DUA 4 PILARES + ESTRATÉGIAS + TA */}
+                        {ac.key === "escola" && (
+                          <div className="space-y-4">
+                            <div className="space-y-3 rounded-2xl border border-[#5A94D4]/40 bg-[#EAF2FB]/45 p-4">
+                              <div className="flex items-center gap-2">
+                                <GraduationCap className="h-4 w-4 text-[#1F3F7A]" />
+                                <p className="font-extrabold text-[#1F3F7A]">
+                                  Execução Curricular — Adaptação DUA (4 Pilares)
+                                </p>
+                              </div>
+                              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                                {[
+                                  { k: "apresentacao", label: "1. Apresentação (como o conteúdo chega)" },
+                                  { k: "resposta", label: "2. Resposta (como o aluno demonstra o que sabe)" },
+                                  { k: "tempo", label: "3. Tempo (blocos, pausas e prazos)" },
+                                  { k: "ambiente", label: "4. Ambiente (assento, som, luz e sinal de pausa)" },
+                                ].map((pilar) => (
+                                  <div key={pilar.k} className="rounded-xl border border-[#5A94D4]/20 bg-white p-2.5">
+                                    <label className="mb-1 block text-[11px] font-bold text-[#1F3F7A]">
+                                      {pilar.label}
+                                    </label>
+                                    {somenteLeitura ? (
+                                      <p className="whitespace-pre-line text-xs leading-relaxed text-slate-700">
+                                        {s.dua_execucao_json?.[pilar.k] || "Não definido."}
+                                      </p>
+                                    ) : (
+                                      <textarea
+                                        rows={2}
+                                        value={s.dua_execucao_json?.[pilar.k] || ""}
+                                        onChange={(e) =>
+                                          setSecState((prev) => ({
+                                            ...prev,
+                                            [s.id]: {
+                                              ...prev[s.id],
+                                              dua_execucao_json: {
+                                                ...(prev[s.id].dua_execucao_json || {}),
+                                                [pilar.k]: e.target.value,
+                                              },
+                                            },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-200 p-2 text-xs"
+                                      />
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div>
+                              <p className="mb-1.5 font-bold text-slate-700">Adaptações Estratégicas (DUA)</p>
+                              {(s.estrategias_dua || []).length === 0 && somenteLeitura ? (
+                                <p className="text-slate-400">Nenhuma estratégia DUA cadastrada.</p>
+                              ) : (
+                                <ul className="space-y-1.5">
+                                  {(s.estrategias_dua || []).map((est: string, idx: number) => (
+                                    <li
+                                      key={idx}
+                                      className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-1.5"
+                                    >
+                                      <span>• {est}</span>
+                                      {!somenteLeitura && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setSecState((prev) => ({
+                                              ...prev,
+                                              [s.id]: {
+                                                ...prev[s.id],
+                                                estrategias_dua: (prev[s.id].estrategias_dua || []).filter(
+                                                  (_: string, i: number) => i !== idx
+                                                ),
+                                              },
+                                            }))
+                                          }
+                                          className="cursor-pointer text-rose-500 hover:underline"
+                                        >
+                                          remover
+                                        </button>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                              {!somenteLeitura && (
+                                <div className="mt-2 flex gap-2">
+                                  <input
+                                    value={s.novaEstrategia || ""}
+                                    onChange={(e) =>
+                                      setSecState((prev) => ({
+                                        ...prev,
+                                        [s.id]: { ...prev[s.id], novaEstrategia: e.target.value },
+                                      }))
+                                    }
+                                    placeholder="Adicionar nova estratégia DUA..."
+                                    className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!s.novaEstrategia?.trim()) return;
+                                      setSecState((prev) => ({
+                                        ...prev,
+                                        [s.id]: {
+                                          ...prev[s.id],
+                                          estrategias_dua: [
+                                            ...(prev[s.id].estrategias_dua || []),
+                                            s.novaEstrategia.trim(),
+                                          ],
+                                          novaEstrategia: "",
+                                        },
+                                      }));
+                                    }}
+                                    className="cursor-pointer rounded-lg bg-slate-800 px-3 py-1.5 font-semibold text-white"
+                                  >
+                                    + Adicionar
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            <div>
+                              <p className="mb-1.5 font-bold text-slate-700">Recursos e Tecnologia Assistiva</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {(s.recursos_ta || []).length === 0 && somenteLeitura ? (
+                                  <span className="text-slate-400">Nenhum recurso informado.</span>
+                                ) : (
+                                  (s.recursos_ta || []).map((r: string) =>
+                                    somenteLeitura ? (
+                                      <span
+                                        key={r}
+                                        className="rounded-full bg-sky-50 px-2.5 py-1 font-medium text-[#1B4965]"
+                                      >
+                                        {r}
+                                      </span>
+                                    ) : (
+                                      <button
+                                        key={r}
+                                        type="button"
+                                        onClick={() =>
+                                          setSecState((prev) => ({
+                                            ...prev,
+                                            [s.id]: {
+                                              ...prev[s.id],
+                                              recursos_ta: (prev[s.id].recursos_ta || []).filter(
+                                                (x: string) => x !== r
+                                              ),
+                                            },
+                                          }))
+                                        }
+                                        className="cursor-pointer rounded-full bg-sky-50 px-2.5 py-1 font-medium text-[#1B4965] hover:bg-sky-100"
+                                      >
+                                        {r} ×
+                                      </button>
+                                    )
+                                  )
+                                )}
+                                {!somenteLeitura && (
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      value={s.novoRecurso || ""}
+                                      onChange={(e) =>
+                                        setSecState((prev) => ({
+                                          ...prev,
+                                          [s.id]: { ...prev[s.id], novoRecurso: e.target.value },
+                                        }))
+                                      }
+                                      placeholder="+ Novo recurso / TA"
+                                      className="w-40 rounded-full border border-slate-200 px-2.5 py-1 text-xs"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!s.novoRecurso?.trim()) return;
+                                        setSecState((prev) => ({
+                                          ...prev,
+                                          [s.id]: {
+                                            ...prev[s.id],
+                                            recursos_ta: [
+                                              ...(prev[s.id].recursos_ta || []),
+                                              s.novoRecurso.trim(),
+                                            ],
+                                            novoRecurso: "",
+                                          },
+                                        }));
+                                      }}
+                                      className="cursor-pointer rounded-full bg-slate-200 p-1 hover:bg-slate-300"
+                                    >
+                                      <Plus className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* BLOCO 3 EXCLUSIVO: QUADRO OPCIONAL DE ROTINAS FAMILIARES */}
+                        {ac.key === "familia" && (
+                          <div className="space-y-3 rounded-2xl border border-[#A99BE8]/60 bg-[#EAF2FB]/40 p-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
                                 <Home className="h-4 w-4 text-[#1F3F7A]" />
@@ -1185,54 +1719,56 @@ export function PeiBimestralClient({
                                 Opcional • Sem culpa para os pais
                               </span>
                             </div>
-                            <p className="text-[11px] text-slate-600">
-                              Sugira hábitos cotidianos (de higiene básica a autonomia doméstica). A família vê esse quadro no app e pode adaptar horários ou desligar itens livremente, sem afetar o progresso do PEI.
-                            </p>
 
-                            {/* Botões de sugestão rápida */}
-                            <div className="flex flex-wrap gap-1.5">
-                              {SUGESTOES_ROTINA.map((sr) => (
-                                <button
-                                  key={sr.titulo}
-                                  type="button"
-                                  disabled={salvandoRotina}
-                                  onClick={() => handleAdicionarRotinaFamiliar(sr)}
-                                  className="cursor-pointer rounded-full border border-[#5A94D4]/35 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1F3F7A] hover:bg-[#1F3F7A] hover:text-white"
-                                >
-                                  + {sr.titulo}
-                                </button>
-                              ))}
-                            </div>
+                            {!somenteLeitura && (
+                              <>
+                                <p className="text-[11px] text-slate-600">
+                                  Sugira hábitos cotidianos (de higiene básica a autonomia doméstica). A família vê esse quadro no app e pode adaptar horários ou desligar itens livremente, sem afetar o progresso do PEI.
+                                </p>
 
-                            {/* Form para rotina personalizada */}
-                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
-                              <input
-                                value={novaRotina.titulo}
-                                onChange={(e) => setNovaRotina({ ...novaRotina, titulo: e.target.value })}
-                                placeholder="Outra rotina opcional (ex.: guardar brinquedos)..."
-                                className="sm:col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs"
-                              />
-                              <select
-                                value={novaRotina.periodo_dia}
-                                onChange={(e) => setNovaRotina({ ...novaRotina, periodo_dia: e.target.value })}
-                                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
-                              >
-                                <option value="manha">Manhã</option>
-                                <option value="tarde">Tarde</option>
-                                <option value="noite">Noite</option>
-                                <option value="livre">Horário livre</option>
-                              </select>
-                              <button
-                                type="button"
-                                disabled={salvandoRotina || !novaRotina.titulo.trim()}
-                                onClick={() => handleAdicionarRotinaFamiliar()}
-                                className="cursor-pointer rounded-xl bg-[#1F3F7A] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
-                              >
-                                + Sugerir Rotina
-                              </button>
-                            </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {SUGESTOES_ROTINA.map((sr) => (
+                                    <button
+                                      key={sr.titulo}
+                                      type="button"
+                                      disabled={salvandoRotina}
+                                      onClick={() => handleAdicionarRotinaFamiliar(sr)}
+                                      className="cursor-pointer rounded-full border border-[#5A94D4]/35 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1F3F7A] hover:bg-[#1F3F7A] hover:text-white"
+                                    >
+                                      + {sr.titulo}
+                                    </button>
+                                  ))}
+                                </div>
 
-                            {/* Lista de rotinas cadastradas */}
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+                                  <input
+                                    value={novaRotina.titulo}
+                                    onChange={(e) => setNovaRotina({ ...novaRotina, titulo: e.target.value })}
+                                    placeholder="Outra rotina opcional (ex.: guardar brinquedos)..."
+                                    className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs sm:col-span-2"
+                                  />
+                                  <select
+                                    value={novaRotina.periodo_dia}
+                                    onChange={(e) => setNovaRotina({ ...novaRotina, periodo_dia: e.target.value })}
+                                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                                  >
+                                    <option value="manha">Manhã</option>
+                                    <option value="tarde">Tarde</option>
+                                    <option value="noite">Noite</option>
+                                    <option value="livre">Horário livre</option>
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={salvandoRotina || !novaRotina.titulo.trim()}
+                                    onClick={() => handleAdicionarRotinaFamiliar()}
+                                    className="cursor-pointer rounded-xl bg-[#1F3F7A] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                                  >
+                                    + Sugerir Rotina
+                                  </button>
+                                </div>
+                              </>
+                            )}
+
                             <div className="space-y-1.5">
                               {rotinas.length === 0 ? (
                                 <p className="text-[11px] text-slate-500">
@@ -1258,14 +1794,16 @@ export function PeiBimestralClient({
                                         {r.horario_sugerido ? ` • Horário: ${r.horario_sugerido}` : ""}
                                       </p>
                                     </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoverRotina(r.id)}
-                                      className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                      title="Remover rotina"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
+                                    {!somenteLeitura && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoverRotina(r.id)}
+                                        className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                        title="Remover rotina"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
                                   </div>
                                 ))
                               )}
@@ -1273,220 +1811,112 @@ export function PeiBimestralClient({
                           </div>
                         )}
 
-                        {/* ============================================================
-                            BLOCO EXCLUSIVO SEÇÃO 5: NECESSIDADE DE SUPORTE (EQUIPE DE APOIO)
-                           ============================================================ */}
-                        {isSecaoSuporte ? (
-                          <div className="rounded-2xl border border-[#5A94D4]/40 bg-[#EAF2FB]/45 p-4 space-y-3">
+                        {/* BLOCO 4 EXCLUSIVO: REDE MULTIDISCIPLINAR */}
+                        {ac.key === "rede" && (
+                          <div className="space-y-3 rounded-2xl border border-[#5A94D4]/40 bg-[#EAF2FB]/45 p-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
                                 <Stethoscope className="h-4 w-4 text-[#1F3F7A]" />
                                 <p className="font-extrabold text-[#1F3F7A]">
-                                  Indicação de Profissionais de Apoio Multidisciplinar
+                                  Indicação de Especialistas — Equipe Multidisciplinar
                                 </p>
                               </div>
-                              <Link
-                                href={`/profissional/convites?aluno=${aluno.id}`}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1F3F7A] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
-                              >
-                                <Ticket className="h-3.5 w-3.5" />
-                                Convidar Profissional de Apoio →
-                              </Link>
-                            </div>
-                            <p className="text-[11px] text-slate-600">
-                              Marque as especialidades indicadas para compor a rede de apoio desta criança (os acessórios/adaptações de sala ficam concentrados na Seção 2 — Ambiente Escolar).
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                              {ESPECIALIDADES_APOIO.map((esp) => {
-                                const lista: string[] = Array.isArray(s.suporte_profissionais_json)
-                                  ? s.suporte_profissionais_json
-                                  : [];
-                                const ativo = lista.includes(esp);
-                                return (
-                                  <button
-                                    key={esp}
-                                    type="button"
-                                    onClick={() =>
-                                      setSecState((prev) => {
-                                        const atual: string[] = Array.isArray(
-                                          prev[s.id].suporte_profissionais_json
-                                        )
-                                          ? prev[s.id].suporte_profissionais_json
-                                          : [];
-                                        const prox = atual.includes(esp)
-                                          ? atual.filter((x) => x !== esp)
-                                          : [...atual, esp];
-                                        return {
-                                          ...prev,
-                                          [s.id]: { ...prev[s.id], suporte_profissionais_json: prox },
-                                        };
-                                      })
-                                    }
-                                    className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                                      ativo
-                                        ? "bg-[#1F3F7A] text-white"
-                                        : "border border-[#5A94D4]/35 bg-white text-[#1F3F7A] hover:bg-[#EAF2FB]"
-                                    }`}
-                                  >
-                                    {ativo ? "✓ " : "+ "}
-                                    {esp}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            {/* Barreiras Mapeadas (não repete na aba 5) */}
-                            <div>
-                              <p className="mb-1.5 font-bold text-slate-700">Barreiras Mapeadas</p>
-                              <div className="flex flex-wrap gap-1.5">
-                                {(s.barreiras_mapeadas || []).map((b: string) => (
-                                  <button
-                                    key={b}
-                                    type="button"
-                                    onClick={() =>
-                                      setSecState((prev) => ({
-                                        ...prev,
-                                        [s.id]: {
-                                          ...prev[s.id],
-                                          barreiras_mapeadas: prev[s.id].barreiras_mapeadas.filter((x: string) => x !== b),
-                                        },
-                                      }))
-                                    }
-                                    className="cursor-pointer rounded-full bg-rose-50 px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-100"
-                                  >
-                                    {b} ×
-                                  </button>
-                                ))}
-                                <div className="flex items-center gap-1">
-                                  <input
-                                    value={s.novaBarreira || ""}
-                                    onChange={(e) =>
-                                      setSecState((prev) => ({
-                                        ...prev,
-                                        [s.id]: { ...prev[s.id], novaBarreira: e.target.value },
-                                      }))
-                                    }
-                                    placeholder="+ Nova barreira"
-                                    className="w-36 rounded-full border border-slate-200 px-2.5 py-1 text-xs"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (!s.novaBarreira?.trim()) return;
-                                      setSecState((prev) => ({
-                                        ...prev,
-                                        [s.id]: {
-                                          ...prev[s.id],
-                                          barreiras_mapeadas: [...(prev[s.id].barreiras_mapeadas || []), s.novaBarreira.trim()],
-                                          novaBarreira: "",
-                                        },
-                                      }));
-                                    }}
-                                    className="cursor-pointer rounded-full bg-slate-200 p-1 hover:bg-slate-300"
-                                  >
-                                    <Plus className="h-3 w-3" />
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Estratégias DUA */}
-                            <div>
-                              <p className="mb-1.5 font-bold text-slate-700">Adaptações Estratégicas (DUA)</p>
-                              <ul className="space-y-1.5">
-                                {(s.estrategias_dua || []).map((est: string, idx: number) => (
-                                  <li
-                                    key={idx}
-                                    className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-1.5"
-                                  >
-                                    <span>• {est}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setSecState((prev) => ({
-                                          ...prev,
-                                          [s.id]: {
-                                            ...prev[s.id],
-                                            estrategias_dua: prev[s.id].estrategias_dua.filter((_: string, i: number) => i !== idx),
-                                          },
-                                        }))
-                                      }
-                                      className="cursor-pointer text-rose-500 hover:underline"
-                                    >
-                                      remover
-                                    </button>
-                                  </li>
-                                ))}
-                              </ul>
-                              <div className="mt-2 flex gap-2">
-                                <input
-                                  value={s.novaEstrategia || ""}
-                                  onChange={(e) =>
-                                    setSecState((prev) => ({
-                                      ...prev,
-                                      [s.id]: { ...prev[s.id], novaEstrategia: e.target.value },
-                                    }))
-                                  }
-                                  placeholder="Adicionar nova estratégia DUA..."
-                                  className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (!s.novaEstrategia?.trim()) return;
-                                    setSecState((prev) => ({
-                                      ...prev,
-                                      [s.id]: {
-                                        ...prev[s.id],
-                                        estrategias_dua: [...(prev[s.id].estrategias_dua || []), s.novaEstrategia.trim()],
-                                        novaEstrategia: "",
-                                      },
-                                    }));
-                                  }}
-                                  className="cursor-pointer rounded-lg bg-slate-800 px-3 py-1.5 font-semibold text-white"
+                              {!somenteLeitura && (
+                                <Link
+                                  href={`/profissional/convites?aluno=${aluno.id}`}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1F3F7A] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
                                 >
-                                  + Adicionar
-                                </button>
-                              </div>
+                                  <Ticket className="h-3.5 w-3.5" />
+                                  Convidar Especialista →
+                                </Link>
+                              )}
                             </div>
-
-                            {/* Recursos / Tecnologia Assistiva (concentrado na Seção 2 / demais, não na 5) */}
-                            {Array.isArray(s.recursos_ta) && s.recursos_ta.length > 0 && (
-                              <div>
-                                <p className="mb-1.5 font-bold text-slate-700">Recursos e Tecnologia Assistiva</p>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {s.recursos_ta.map((r: string) => (
-                                    <span key={r} className="rounded-full bg-sky-50 px-2.5 py-1 font-medium text-[#1B4965]">
-                                      {r}
+                            {somenteLeitura ? (
+                              <div className="flex flex-wrap gap-2">
+                                {(Array.isArray(s.suporte_profissionais_json) ? s.suporte_profissionais_json : []).length === 0 ? (
+                                  <span className="text-[11px] text-slate-500">
+                                    Nenhuma especialidade adicional indicada neste ciclo.
+                                  </span>
+                                ) : (
+                                  (s.suporte_profissionais_json || []).map((esp: string) => (
+                                    <span
+                                      key={esp}
+                                      className="rounded-full bg-[#1F3F7A] px-3 py-1.5 text-xs font-bold text-white"
+                                    >
+                                      ✓ {esp}
                                     </span>
-                                  ))}
-                                </div>
+                                  ))
+                                )}
                               </div>
+                            ) : (
+                              <>
+                                <p className="text-[11px] text-slate-600">
+                                  Marque as especialidades indicadas para compor a rede de acompanhamento desta criança.
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  {ESPECIALIDADES_APOIO.map((esp) => {
+                                    const lista: string[] = Array.isArray(s.suporte_profissionais_json)
+                                      ? s.suporte_profissionais_json
+                                      : [];
+                                    const ativo = lista.includes(esp);
+                                    return (
+                                      <button
+                                        key={esp}
+                                        type="button"
+                                        onClick={() =>
+                                          setSecState((prev) => {
+                                            const atual: string[] = Array.isArray(
+                                              prev[s.id].suporte_profissionais_json
+                                            )
+                                              ? prev[s.id].suporte_profissionais_json
+                                              : [];
+                                            const prox = atual.includes(esp)
+                                              ? atual.filter((x) => x !== esp)
+                                              : [...atual, esp];
+                                            return {
+                                              ...prev,
+                                              [s.id]: { ...prev[s.id], suporte_profissionais_json: prox },
+                                            };
+                                          })
+                                        }
+                                        className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                                          ativo
+                                            ? "bg-[#1F3F7A] text-white"
+                                            : "border border-[#5A94D4]/35 bg-white text-[#1F3F7A] hover:bg-[#EAF2FB]"
+                                        }`}
+                                      >
+                                        {ativo ? "✓ " : "+ "}
+                                        {esp}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </>
                             )}
-                          </>
+                          </div>
                         )}
 
-                        {/* Rodapé da seção */}
-                        <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                          <button
-                            type="button"
-                            disabled={salvando}
-                            onClick={() => salvarSecao(s.id, false)}
-                            className="cursor-pointer rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50"
-                          >
-                            Salvar Rascunho
-                          </button>
-                          <button
-                            type="button"
-                            disabled={salvando}
-                            onClick={() => salvarSecao(s.id, true)}
-                            className="cursor-pointer rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800"
-                          >
-                            ✓ Marcar Seção como Aprovada
-                          </button>
-                        </div>
+                        {/* Rodapé da seção (oculto no modo consulta) */}
+                        {!somenteLeitura && (
+                          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                            <button
+                              type="button"
+                              disabled={salvando}
+                              onClick={() => salvarSecao(s.id, false, ac.extraIds)}
+                              className="cursor-pointer rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              Salvar Rascunho
+                            </button>
+                            <button
+                              type="button"
+                              disabled={salvando}
+                              onClick={() => salvarSecao(s.id, true, ac.extraIds)}
+                              className="cursor-pointer rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800"
+                            >
+                              ✓ Marcar Seção como Aprovada
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1496,6 +1926,422 @@ export function PeiBimestralClient({
           </section>
         </div>
       </div>
+
+      {/* MODAL DE OPÇÕES DE IMPRESSÃO A4 */}
+      {modalPrintAberto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <Printer className="h-5 w-5 text-[#1F3F7A]" />
+                <h3 className="text-base font-extrabold text-[#1F3F7A]">
+                  Imprimir Relatório do PEI (A4 Timbrado)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalPrintAberto(false)}
+                className="cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-100"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p className="mb-3 text-xs text-slate-600">
+              O relatório sai em formato limpo (sem menu lateral, sem gráficos e sem cards de métricas), pronto para salvar em PDF ou assinar.
+            </p>
+
+            <div className="space-y-2 text-xs">
+              <label
+                onClick={() => setModoImpressao("completo")}
+                className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
+                  modoImpressao === "completo"
+                    ? "border-[#1F3F7A] bg-[#EAF2FB]/60"
+                    : "border-slate-200 bg-white"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="modoPrint"
+                  checked={modoImpressao === "completo"}
+                  onChange={() => setModoImpressao("completo")}
+                  className="mt-0.5 accent-[#1F3F7A]"
+                />
+                <div>
+                  <strong className="block text-[#1F3F7A]">Versão Completa (Clínica &amp; Família)</strong>
+                  <span className="text-[11px] text-slate-600">
+                    Inclui todas as 4 seções do PEI, hiperfocos, barreiras, metas M- e medicações ativas.
+                  </span>
+                </div>
+              </label>
+
+              <label
+                onClick={() => setModoImpressao("escola")}
+                className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
+                  modoImpressao === "escola"
+                    ? "border-[#1F3F7A] bg-[#EAF2FB]/60"
+                    : "border-slate-200 bg-white"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="modoPrint"
+                  checked={modoImpressao === "escola"}
+                  onChange={() => setModoImpressao("escola")}
+                  className="mt-0.5 accent-[#1F3F7A]"
+                />
+                <div>
+                  <strong className="block text-[#1F3F7A]">Versão Escolar (LGPD Art. 14)</strong>
+                  <span className="text-[11px] text-slate-600">
+                    Exibe apenas seções marcadas como visíveis para a Escola, adaptações DUA, metas M- e cuidados autorizados.
+                  </span>
+                </div>
+              </label>
+
+              <label className="mt-2 flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  checked={incluirMedicacaoPrint}
+                  onChange={(e) => setIncluirMedicacaoPrint(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#1F3F7A]"
+                />
+                <span className="font-bold text-[#1F3F7A]">
+                  Incluir quadro de Medicação em Uso &amp; Cuidados
+                </span>
+              </label>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalPrintAberto(false)}
+                className="cursor-pointer rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalPrintAberto(false);
+                  setTimeout(() => window.print(), 120);
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#1F3F7A] px-4 py-2 text-xs font-extrabold text-white hover:opacity-95"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Gerar PDF / Imprimir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+
+    {/* ========================================================================
+        FOLHA TIMBRADA A4 EXCLUSIVA PARA IMPRESSÃO / PDF (LIMPA E OBJETIVA)
+       ======================================================================== */}
+    <article className="hidden print:block bg-white text-slate-900 text-[10.5pt] leading-relaxed">
+      {/* 1. Cabeçalho Timbrado */}
+      <header className="flex items-start justify-between gap-4 border-b-2 border-[#1F3F7A] pb-3 mb-4">
+        <div className="flex items-center gap-3">
+          <VerticeLogo variant="plain" size="sm" />
+          <div>
+            <h1 className="text-base font-extrabold text-[#1F3F7A]">
+              Plano Educacional Individualizado (PEI / AEE)
+            </h1>
+            <p className="text-[9.5pt] font-semibold text-slate-600">
+              {modoImpressao === "escola"
+                ? "Via Institucional — Escola & Atendimento Educacional Especializado (LGPD Art. 14)"
+                : "Relatório Clínico-Pedagógico Consolidado"}
+            </p>
+          </div>
+        </div>
+
+        <div className="text-right text-[9pt] text-slate-600">
+          {coordenadorInfo?.clinica_nome && (
+            <p className="font-extrabold text-[#1F3F7A]">{coordenadorInfo.clinica_nome}</p>
+          )}
+          {coordenadorInfo?.nome_completo && (
+            <p className="font-bold text-slate-800">
+              Coordenação: {coordenadorInfo.nome_completo}
+              {coordenadorInfo.registro_conselho ? ` (${coordenadorInfo.registro_conselho})` : ""}
+            </p>
+          )}
+          {coordenadorInfo?.especialidade && <p>{coordenadorInfo.especialidade}</p>}
+          <p>
+            Ciclo:{" "}
+            {plano?.data_inicio
+              ? new Date(plano.data_inicio + "T12:00:00").toLocaleDateString("pt-BR")
+              : "—"}{" "}
+            a{" "}
+            {plano?.data_fim
+              ? new Date(plano.data_fim + "T12:00:00").toLocaleDateString("pt-BR")
+              : "—"}{" "}
+            • {plano?.versao || "v1.0"}
+          </p>
+          <p>Emitido em {new Date().toLocaleDateString("pt-BR")}</p>
+        </div>
+      </header>
+
+      {/* 2. Identificação do Estudante */}
+      <section className="print-avoid-break mb-4 rounded-lg border border-slate-300 bg-slate-50/70 p-3 text-[9.5pt]">
+        <h2 className="mb-1.5 text-[9pt] font-extrabold uppercase tracking-wider text-[#1F3F7A]">
+          1. Identificação do Estudante
+        </h2>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-1">
+          <p>
+            <strong>Estudante:</strong> {aluno.nome}
+          </p>
+          <p>
+            <strong>Data de Nascimento:</strong>{" "}
+            {aluno.data_nascimento
+              ? new Date(aluno.data_nascimento + "T12:00:00").toLocaleDateString("pt-BR")
+              : "—"}
+          </p>
+          <p>
+            <strong>Escola / Ano:</strong> {aluno.escola || "—"} {aluno.ano_escolar ? `(${aluno.ano_escolar})` : ""}
+          </p>
+          <p>
+            <strong>Atendimento AEE:</strong> {aluno.recebe_aee ? "Sim" : "Não informado"}
+          </p>
+          <p>
+            <strong>Condição / Hipótese:</strong> {aluno.condicao_hipotese || "Em acompanhamento"}
+          </p>
+          <p>
+            <strong>Comunicação:</strong> {aluno.comunicacao_canal || "Verbal"}
+            {aluno.usa_caa ? " • Usa CAA" : ""}
+          </p>
+          {modoImpressao === "completo" && (aluno.responsavel_1 || aluno.responsavel_2) && (
+            <p className="col-span-2">
+              <strong>Responsáveis Legais:</strong>{" "}
+              {[aluno.responsavel_1, aluno.responsavel_2].filter(Boolean).join(" • ")}
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Medicação em Uso & Cuidados */}
+      {incluirMedicacaoPrint && (() => {
+        const medsPrint = (medicamentos || []).filter(
+          (m: any) => m.ativo && (modoImpressao === "completo" || m.compartilhar_escola)
+        );
+        const temLegadoPrint =
+          Boolean(aluno.medicacao_cuidados) &&
+          !["nenhum", "nenhuma", "nenhuma informada", "não", "nao"].includes(
+            String(aluno.medicacao_cuidados || "").trim().toLowerCase()
+          );
+        if (medsPrint.length === 0 && !temLegadoPrint) return null;
+
+        return (
+          <section className="print-avoid-break mb-4 rounded-lg border border-amber-400 bg-amber-50/40 p-3 text-[9.5pt]">
+            <h2 className="mb-1.5 text-[9pt] font-extrabold uppercase tracking-wider text-amber-900">
+              2. Medicação em Uso &amp; Cuidados Práticos
+            </h2>
+            {medsPrint.length > 0 ? (
+              <table className="w-full border-collapse text-left text-[9pt]">
+                <thead>
+                  <tr className="border-b border-amber-300 text-amber-950">
+                    <th className="py-1 pr-2">Medicamento / Dose</th>
+                    <th className="py-1 pr-2">Posologia &amp; Horários</th>
+                    <th className="py-1 pr-2">Cuidados &amp; Sinais de Alerta</th>
+                    <th className="py-1">Prescritor</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-amber-200/70">
+                  {medsPrint.map((m: any) => (
+                    <tr key={m.id}>
+                      <td className="py-1.5 pr-2 font-bold">
+                        {m.nome_medicamento} ({m.dosagem})
+                      </td>
+                      <td className="py-1.5 pr-2">{m.posologia_horarios}</td>
+                      <td className="py-1.5 pr-2">{m.cuidados_alertas || "—"}</td>
+                      <td className="py-1.5">
+                        {m.medico_prescritor || "—"}
+                        {m.crm_prescritor ? ` (${m.crm_prescritor})` : ""}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p>{aluno.medicacao_cuidados}</p>
+            )}
+          </section>
+        );
+      })()}
+
+      {/* 4. Perfil de Aprendizagem: Hiperfocos, Barreiras e Perfil Sensorial */}
+      <section className="print-avoid-break mb-4 grid grid-cols-3 gap-3 text-[9pt]">
+        <div className="rounded-lg border border-slate-300 p-2.5">
+          <h3 className="mb-1 font-extrabold uppercase text-[#1F3F7A]">Forças &amp; Hiperfocos</h3>
+          <p className="text-slate-700">
+            {Array.isArray(aluno.forcas_hiperfocos) && aluno.forcas_hiperfocos.length > 0
+              ? aluno.forcas_hiperfocos.join(", ")
+              : "Não mapeados"}
+          </p>
+        </div>
+        <div className="rounded-lg border border-slate-300 p-2.5">
+          <h3 className="mb-1 font-extrabold uppercase text-rose-800">Barreiras Mapeadas</h3>
+          <p className="text-slate-700">
+            {(() => {
+              const sec1 = secCaso ? secState[secCaso.id] : null;
+              const allBars = Array.from(
+                new Set([
+                  ...(Array.isArray(aluno.barreiras_conhecidas) ? aluno.barreiras_conhecidas : []),
+                  ...(Array.isArray(sec1?.barreiras_mapeadas) ? sec1.barreiras_mapeadas : []),
+                ])
+              );
+              return allBars.length > 0 ? allBars.join(", ") : "Nenhuma registrada";
+            })()}
+          </p>
+        </div>
+        <div className="rounded-lg border border-slate-300 p-2.5">
+          <h3 className="mb-1 font-extrabold uppercase text-amber-800">Perfil Sensorial</h3>
+          <p className="text-slate-700">
+            {Array.isArray(aluno.perfil_sensorial) && aluno.perfil_sensorial.length > 0
+              ? aluno.perfil_sensorial.join(", ")
+              : "Não mapeado"}
+          </p>
+        </div>
+      </section>
+
+      {/* 5. Plano de Ação — Curadoria PEI (4 Blocos Unificados) */}
+      <section className="mb-4 space-y-2.5">
+        <h2 className="border-b border-slate-300 pb-1 text-[9.5pt] font-extrabold uppercase tracking-wider text-[#1F3F7A]">
+          3. Diretrizes do Plano Educacional Individualizado (PEI)
+        </h2>
+
+        {acordeonsUnificados
+          .filter((ac) => {
+            const st = secState[ac.primaryId];
+            if (!st) return false;
+            if (modoImpressao === "escola") return Boolean(st.visivel_escola);
+            return true;
+          })
+          .map((ac) => {
+            const st = secState[ac.primaryId];
+            if (!st) return null;
+            return (
+              <div
+                key={ac.primaryId}
+                className="print-avoid-break rounded-lg border border-slate-300 p-3 text-[9.5pt]"
+              >
+                <p className="font-extrabold text-[#1F3F7A]">
+                  {ac.numero}. {ac.titulo}
+                </p>
+                {st.rascunho_ia && (
+                  <p className="mt-1 whitespace-pre-line text-slate-800">{st.rascunho_ia}</p>
+                )}
+
+                {ac.key === "escola" && (
+                  <div className="mt-2 space-y-1.5 border-t border-slate-200 pt-2 text-[9pt]">
+                    {st.dua_execucao_json && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <p>
+                          <strong>Apresentação:</strong> {st.dua_execucao_json.apresentacao}
+                        </p>
+                        <p>
+                          <strong>Resposta:</strong> {st.dua_execucao_json.resposta}
+                        </p>
+                        <p>
+                          <strong>Tempo:</strong> {st.dua_execucao_json.tempo}
+                        </p>
+                        <p>
+                          <strong>Ambiente:</strong> {st.dua_execucao_json.ambiente}
+                        </p>
+                      </div>
+                    )}
+                    {Array.isArray(st.estrategias_dua) && st.estrategias_dua.length > 0 && (
+                      <p>
+                        <strong>Estratégias DUA:</strong> {st.estrategias_dua.join(" • ")}
+                      </p>
+                    )}
+                    {Array.isArray(st.recursos_ta) && st.recursos_ta.length > 0 && (
+                      <p>
+                        <strong>Recursos e Tecnologia Assistiva:</strong> {st.recursos_ta.join(" • ")}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {ac.key === "rede" &&
+                  Array.isArray(st.suporte_profissionais_json) &&
+                  st.suporte_profissionais_json.length > 0 && (
+                    <p className="mt-1.5 text-[9pt]">
+                      <strong>Especialidades Indicadas:</strong>{" "}
+                      {st.suporte_profissionais_json.join(" • ")}
+                    </p>
+                  )}
+              </div>
+            );
+          })}
+      </section>
+
+      {/* 6. Tabela Limpa de Metas Bimestrais (M-) */}
+      <section className="print-avoid-break mb-6">
+        <h2 className="mb-1.5 border-b border-slate-300 pb-1 text-[9.5pt] font-extrabold uppercase tracking-wider text-[#1F3F7A]">
+          4. Metas Bimestrais Ativas (M-)
+        </h2>
+        {metas.length === 0 ? (
+          <p className="text-[9pt] text-slate-500">Nenhuma meta bimestral ativa cadastrada.</p>
+        ) : (
+          <table className="w-full border-collapse border border-slate-300 text-left text-[9pt]">
+            <thead>
+              <tr className="bg-slate-100 text-[#1F3F7A]">
+                <th className="border border-slate-300 px-2 py-1.5">Cód.</th>
+                <th className="border border-slate-300 px-2 py-1.5">Habilidade / Objetivo</th>
+                <th className="border border-slate-300 px-2 py-1.5">Linha de Base</th>
+                <th className="border border-slate-300 px-2 py-1.5">Meta Esperada (8–12 sem)</th>
+                <th className="border border-slate-300 px-2 py-1.5 text-right">Avanço</th>
+              </tr>
+            </thead>
+            <tbody>
+              {metas.map((m) => (
+                <tr key={m.id}>
+                  <td className="border border-slate-300 px-2 py-1.5 font-extrabold">
+                    M-{m.codigo_numero}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5 font-semibold">
+                    {m.habilidade}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5 text-slate-600">
+                    {m.linha_de_base || "—"}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5 text-slate-600">
+                    {m.meta_esperada || "—"}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5 text-right font-extrabold text-[#1F3F7A]">
+                    {Math.round(Number(m.progresso_percentual || 0))}%
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      {/* 7. Assinaturas e Rodapé LGPD */}
+      <footer className="print-avoid-break mt-10 pt-4">
+        <div className="grid grid-cols-3 gap-6 text-center text-[8.5pt] text-slate-700">
+          <div className="border-t border-slate-400 pt-1.5">
+            <strong>{coordenadorInfo?.nome_completo || "Coordenação do PEI"}</strong>
+            <span className="block text-slate-500">
+              {coordenadorInfo?.registro_conselho || "Profissional Responsável pelo PEI"}
+            </span>
+          </div>
+          <div className="border-t border-slate-400 pt-1.5">
+            <strong>Responsável Legal / Família</strong>
+            <span className="block text-slate-500">Ciência e Consentimento (LGPD Art. 14)</span>
+          </div>
+          <div className="border-t border-slate-400 pt-1.5">
+            <strong>Coordenação Escolar / AEE</strong>
+            <span className="block text-slate-500">{aluno.escola || "Instituição de Ensino"}</span>
+          </div>
+        </div>
+        <p className="mt-4 border-t border-slate-200 pt-2 text-[8pt] text-slate-500">
+          Documento confidencial protegido pela Lei Geral de Proteção de Dados (Lei nº 13.709/2018 — Art. 14, dados de crianças e adolescentes). Uso restrito às finalidades clínicas e pedagógicas autorizadas.
+        </p>
+      </footer>
+    </article>
+    </>
   );
 }

@@ -27,10 +27,12 @@ export default async function PaginaApoioCrianca({
     bibJogosRes,
     bibAtivRes,
     indicacoesRes,
+    medRes,
+    laudosRes,
   ] = await Promise.all([
     supabase
       .from("perfis_usuarios")
-      .select("nome_completo, tipo, especialidade")
+      .select("nome_completo, tipo, especialidade, registro_conselho, clinica_nome, telefone")
       .eq("id", user.id)
       .maybeSingle(),
     // LGPD: seleciona apenas a ficha funcional/clínica permitida ao Profissional de Apoio (OMITE endereço, CEP, telefones privados da família)
@@ -87,6 +89,18 @@ export default async function PaginaApoioCrianca({
       .eq("aluno_id", id)
       .order("criado_em", { ascending: false })
       .limit(30),
+    supabase
+      .from("medicamentos_aluno")
+      .select("*")
+      .eq("aluno_id", id)
+      .order("ativo", { ascending: false })
+      .order("criado_em", { ascending: false }),
+    supabase
+      .from("laudos_aluno")
+      .select("*")
+      .eq("aluno_id", id)
+      .order("ativo", { ascending: false })
+      .order("data_emissao", { ascending: false }),
   ]);
 
   const aluno = alunoRes.data;
@@ -109,9 +123,9 @@ export default async function PaginaApoioCrianca({
     <ApoioCriancaClient
       userId={user.id}
       userName={perfil?.nome_completo || "Profissional"}
-      userEspecialidade={perfil?.especialidade || "Profissional de Apoio"}
+      userEspecialidade={perfil?.especialidade || "Equipe Multidisciplinar"}
       voltarHref={
-        perfil?.tipo === "profissional_apoio" ? "/profissional/apoio" : "/profissional/criancas"
+        "/profissional/criancas"
       }
       aluno={aluno}
       planoResumo={planoRes.data || null}
@@ -123,6 +137,9 @@ export default async function PaginaApoioCrianca({
       bibliotecaJogos={bibJogosRes.data || []}
       bibliotecaAtividades={bibAtivRes.data || []}
       indicacoesIniciais={indicacoesRes.data || []}
+      medicamentosIniciais={medRes.data || []}
+      laudosIniciais={laudosRes.data || []}
+      perfilAtual={perfil || null}
     />
   );
 }

@@ -31,7 +31,7 @@ export default async function DashboardProfissionalPage() {
   ] = await Promise.all([
     supabase
       .from("perfis_usuarios")
-      .select("nome_completo, tipo")
+      .select("nome_completo, tipo, especialidade")
       .eq("id", user?.id || "")
       .maybeSingle(),
     supabase
@@ -103,6 +103,16 @@ export default async function DashboardProfissionalPage() {
   const students = isMasterDash
     ? allStudents
     : allStudents.filter((s) => s.profissional_responsavel_id === user?.id);
+  const equipeStudents = isMasterDash
+    ? []
+    : allStudents
+        .filter((s) => s.profissional_responsavel_id !== user?.id)
+        .map((s) => ({
+          id: s.id,
+          nome: s.nome,
+          condicao_hipotese: s.condicao_hipotese || "Em acompanhamento",
+          progresso_metas_atual: Number(s.progresso_metas_atual || 0),
+        }));
 
   const nameById = new Map(allStudents.map((s) => [s.id, s.nome]));
   const respIds = new Set(students.map((s) => s.id));
@@ -191,8 +201,13 @@ export default async function DashboardProfissionalPage() {
       }
     : null;
 
+  const licencaDashRes = await supabase.rpc("vertice_meu_status_licenca");
+
   return (
     <DashboardInteractive
+      equipeStudents={equipeStudents}
+      usuarioEspecialidade={perfilRes.data?.especialidade || null}
+      isPlanoGratuito={Boolean(!isMasterDash && (!(licencaDashRes?.data as any) || (licencaDashRes?.data as any)?.status === "equipe_gratuita"))}
       professionalName={perfilRes.data?.nome_completo || "Profissional Responsável"}
       usuarioAtualId={user?.id || ""}
       initialPrefs={initialPrefs}

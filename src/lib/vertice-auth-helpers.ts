@@ -14,7 +14,7 @@ export const FIGURAS_SENHA_ALUNO: FiguraSenha[] = [
   { id: "violao", emoji: "🎸", label: "Música" },
   { id: "borboleta", emoji: "🦋", label: "Borboleta" },
   { id: "trem", emoji: "🚂", label: "Trem" },
-  { id: "arcoiris", emoji: "🌈", label: "Arco-íris" },
+  { id: "arcoiris", emoji: "🌈", label: "Arco-Íris" },
 ];
 
 /**
@@ -47,7 +47,6 @@ export function ehAcessoPainelWeb(tipo?: string | null): boolean {
 }
 
 export function rotaPrincipalPorTipo(tipo?: string | null): string {
-  if (tipo === "profissional_apoio") return "/profissional/apoio";
   return ehAcessoPainelWeb(tipo) ? "/profissional/dashboard" : "/mobile";
 }
 
@@ -57,10 +56,9 @@ export function nomePapelLegivel(tipo?: string | null): string {
     case "adm":
       return "Administrador Master";
     case "profissional":
-    case "terapeuta":
-      return "Profissional Responsável";
     case "profissional_apoio":
-      return "Profissional de Apoio";
+    case "terapeuta":
+      return "Profissional";
     case "professor":
       return "Professor / Escola (AEE)";
     case "pai":
@@ -70,4 +68,9 @@ export function nomePapelLegivel(tipo?: string | null): string {
     default:
       return "Usuário Vértice";
   }
+}
+
+export function rotuloEquipePorEspecialidade(especialidade?: string | null): string {
+  const esp = (especialidade || "").trim();
+  return esp ? `${esp} • Equipe` : "Equipe Multidisciplinar";
 }

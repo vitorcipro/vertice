@@ -195,7 +195,16 @@ export function MiniJogoMemoria({
         });
       }
 
-      onCompleted(jogo.id, novasFeitas);
+      try {
+          const supaNotif = createVerticeBrowserClient();
+          await supaNotif.rpc("vertice_registrar_notificacao_familia", {
+            p_aluno_id: alunoId,
+            p_tipo: "jogo_concluido",
+            p_titulo: `Conquista de ${alunoNome}! 🎉`,
+            p_mensagem: `Concluiu o jogo "${jogo.titulo_personalizado}" (${novasFeitas} sessão(ões) esta semana). Celebre essa vitória!`,
+          });
+        } catch {}
+        onCompleted(jogo.id, novasFeitas);
     } catch {
       // Não bloqueia celebração da criança se estiver offline
     } finally {

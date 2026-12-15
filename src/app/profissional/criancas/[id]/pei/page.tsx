@@ -20,9 +20,14 @@ export default async function PeiBimestralPage({
     redirect("/login");
   }
 
-  const [{ data: papelNoAluno }, { data: aluno }] = await Promise.all([
+  const [{ data: papelNoAluno }, { data: aluno }, { data: perfilAtual }] = await Promise.all([
     supabase.rpc("vertice_papel_no_aluno", { p_aluno_id: id }),
     supabase.from("alunos").select("*").eq("id", id).maybeSingle(),
+    supabase
+      .from("perfis_usuarios")
+      .select("nome_completo, especialidade, registro_conselho, clinica_nome, telefone")
+      .eq("id", user.id)
+      .maybeSingle(),
   ]);
 
   if (!aluno) {
@@ -30,6 +35,23 @@ export default async function PeiBimestralPage({
   }
 
   const isSomenteLeitura = papelNoAluno === "profissional_apoio";
+
+  let coordenadorInfo: {
+    nome_completo?: string | null;
+    especialidade?: string | null;
+    registro_conselho?: string | null;
+    clinica_nome?: string | null;
+    telefone?: string | null;
+  } | null = perfilAtual || null;
+
+  if (aluno.profissional_responsavel_id) {
+    const { data: coord } = await supabase
+      .from("perfis_usuarios")
+      .select("nome_completo, especialidade, registro_conselho, clinica_nome, telefone")
+      .eq("id", aluno.profissional_responsavel_id)
+      .maybeSingle();
+    if (coord) coordenadorInfo = coord;
+  }
 
   const { data: plano } = await supabase
     .from("planos_aprendizado")
@@ -41,7 +63,7 @@ export default async function PeiBimestralPage({
 
   const planoId = plano?.id;
 
-  const [radarRes, secoesRes, metasRes, metricasRes, espRes, rotinasRes, evidenciasRes] =
+  const [radarRes, secoesRes, metasRes, metricasRes, espRes, rotinasRes, evidenciasRes, medRes] =
     await Promise.all([
       planoId
         ? supabase.from("radar_pei_notas").select("*").eq("plano_id", planoId)
@@ -78,6 +100,12 @@ export default async function PeiBimestralPage({
         .eq("aluno_id", id)
         .order("ocorrido_em", { ascending: false })
         .limit(12),
+      supabase
+        .from("medicamentos_aluno")
+        .select("*")
+        .eq("aluno_id", id)
+        .eq("ativo", true)
+        .order("criado_em", { ascending: false }),
     ]);
 
   const conteudo = (
@@ -91,13 +119,21 @@ export default async function PeiBimestralPage({
       especialistas={espRes.data || []}
       rotinasFamiliares={rotinasRes.data || []}
       evidenciasSemana={evidenciasRes.data || []}
+      medicamentos={medRes.data || []}
+      coordenadorInfo={coordenadorInfo}
+      somenteLeitura={isSomenteLeitura}
       usuarioAtualId={user?.id || ""}
     />
   );
 
   if (isSomenteLeitura) {
     return (
-      <PeiReadOnlyWrapper alunoId={aluno.id} alunoNome={aluno.nome}>
+      <PeiReadOnlyWrapper
+        alunoId={aluno.id}
+        alunoNome={aluno.nome}
+        especialidadeUsuario={perfilAtual?.especialidade || null}
+        coordenadorNome={coordenadorInfo?.nome_completo || null}
+      >
         {conteudo}
       </PeiReadOnlyWrapper>
     );

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search, Plus, UserRound, FileText, X, Ticket } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
+import { uploadVerticeDocumento } from "@/lib/vertice-storage";
 
 export interface AlunoResumo {
   id: string;
@@ -20,6 +21,7 @@ export interface AlunoResumo {
   precisa_atencao?: boolean;
   nivel_risco?: string | null;
   profissional_responsavel_id?: string | null;
+  arquivado?: boolean;
 }
 
 interface ProfessorOpcao {
@@ -75,6 +77,10 @@ function calcularIdade(dataNasc: string): number {
 export function ListaCriancasClient({
   alunos,
   criadorId,
+  usuarioTipo = "profissional",
+  usuarioEspecialidade = null,
+  papelPorAluno = {},
+  licencaStatus = null,
   filtroInicial = "todos",
   alunosComDivergenciaIds = [],
   engajamentoPorAluno = {},
@@ -82,6 +88,10 @@ export function ListaCriancasClient({
 }: {
   alunos: AlunoResumo[];
   criadorId: string;
+  usuarioTipo?: string;
+  usuarioEspecialidade?: string | null;
+  papelPorAluno?: Record<string, string>;
+  licencaStatus?: any;
   filtroInicial?: string;
   alunosComDivergenciaIds?: string[];
   engajamentoPorAluno?: Record<string, number>;
@@ -95,8 +105,14 @@ export function ListaCriancasClient({
       : "todos") as FiltroCarteira
   );
   const [modalAberto, setModalAberto] = useState(false);
+  const [modalLimiteAberto, setModalLimiteAberto] = useState(false);
+  const [modalTrialAberto, setModalTrialAberto] = useState(false);
+  const [verArquivados, setVerArquivados] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [arquivoLaudoNovo, setArquivoLaudoNovo] = useState<File | null>(null);
+  const [laudoMedicoNome, setLaudoMedicoNome] = useState("");
+  const [laudoCidNovo, setLaudoCidNovo] = useState("");
 
   const [form, setForm] = useState({
     nome: "",
@@ -175,6 +191,12 @@ export function ListaCriancasClient({
 
     try {
       const supabase = createVerticeBrowserClient();
+
+      // Trial de 7 dias sob demanda: dispara automaticamente ao cadastrar a 1ª criança!
+      if (licencaStatus?.dispara_trial_ao_adicionar) {
+        await supabase.rpc("vertice_ativar_trial_sob_demanda");
+      }
+
       const idade = calcularIdade(form.data_nascimento);
       const extras = form.forcas_extra
         .split(",")
@@ -233,6 +255,31 @@ export function ListaCriancasClient({
       if (error) {
         setErro(error.message);
       } else {
+        // Se anexou arquivo de laudo no cadastro, faz upload e registra em laudos_aluno
+        if (data?.id && form.possui_laudo && arquivoLaudoNovo) {
+          try {
+            const up = await uploadVerticeDocumento("laudos", data.id, arquivoLaudoNovo);
+            if (up.secureUrl) {
+              await supabase.from("alunos").update({ url_laudo: up.secureUrl }).eq("id", data.id);
+              await supabase.from("laudos_aluno").insert({
+                aluno_id: data.id,
+                titulo: "Laudo Médico",
+                tipo_documento: "laudo_medico",
+                cid_codigo: laudoCidNovo.trim() || null,
+                diagnostico_resumo: form.condicao_hipotese || null,
+                medico_emissor: laudoMedicoNome.trim() || null,
+                arquivo_url: up.secureUrl,
+                arquivo_nome: arquivoLaudoNovo.name,
+                compartilhar_escola: false,
+                ativo: true,
+                criado_por: criadorId || null,
+              });
+            }
+          } catch {
+            // fallback silencioso
+          }
+        }
+
         // Se escolheu um professor já existente na plataforma, já cria vínculo de acesso!
         if (data?.id && professorId) {
           try {
@@ -287,7 +334,20 @@ export function ListaCriancasClient({
           </div>
           <button
             type="button"
-            onClick={() => setModalAberto(true)}
+            onClick={() => {
+              const bloqueado =
+                licencaStatus &&
+                !licencaStatus.is_master &&
+                !licencaStatus.pode_adicionar_aluno &&
+                !licencaStatus.dispara_trial_ao_adicionar;
+              if (bloqueado) {
+                setModalLimiteAberto(true);
+              } else if (licencaStatus?.dispara_trial_ao_adicionar) {
+                setModalTrialAberto(true);
+              } else {
+                setModalAberto(true);
+              }
+            }}
             className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--vertice-primaria,#1B4965)] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
           >
             <Plus className="h-4 w-4" />
@@ -332,7 +392,51 @@ export function ListaCriancasClient({
             {chip.label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setVerArquivados((v) => !v)}
+          className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+            verArquivados
+              ? "bg-amber-700 text-white"
+              : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          {verArquivados
+            ? `Mostrando Arquivados (${alunos.filter((a) => a.arquivado).length})`
+            : `Arquivados (${alunos.filter((a) => a.arquivado).length})`}
+        </button>
       </div>
+
+      {/* Barra discreta de Licenças / Trial */}
+      {licencaStatus && !licencaStatus.is_master && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/65 px-4 py-2.5 text-xs text-[#1F3F7A]">
+          <div>
+            <strong>{licencaStatus.plano_nome}</strong>:{" "}
+            {licencaStatus.dispara_trial_ao_adicionar ? (
+              <span>
+                Você atua gratuitamente na equipe multidisciplinar. Ao cadastrar sua 1ª criança, seus{" "}
+                <strong>7 dias de teste grátis (5 licenças)</strong> serão ativados automaticamente.
+              </span>
+            ) : (
+              <span>
+                <strong>
+                  {licencaStatus.alunos_ativos} / {licencaStatus.licencas_contratadas}
+                </strong>{" "}
+                licenças em uso
+                {licencaStatus.status === "trial"
+                  ? ` • Trial: ${licencaStatus.dias_restantes_trial} dia(s) restante(s)`
+                  : ""}
+              </span>
+            )}
+          </div>
+          <Link
+            href="/profissional/administracao?aba=plano"
+            className="font-extrabold text-[#1F3F7A] underline"
+          >
+            Gerenciar Plano &amp; Licenças →
+          </Link>
+        </div>
+      )}
 
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
         <table className="w-full text-left text-sm">
@@ -364,6 +468,32 @@ export function ListaCriancasClient({
                     >
                       {a.nome}
                     </Link>
+                    {usuarioTipo !== "master" && usuarioTipo !== "adm" && (() => {
+                      const isCoord =
+                        a.profissional_responsavel_id === criadorId ||
+                        papelPorAluno[a.id] === "profissional_responsavel";
+                      const espLabel = usuarioEspecialidade?.trim()
+                        ? `${usuarioEspecialidade.trim()} • Equipe`
+                        : "Equipe Multidisciplinar";
+                      return (
+                        <div className="mt-1">
+                          <span
+                            title={
+                              isCoord
+                                ? "Você coordena o PEI desta criança"
+                                : "Você atua na equipe multidisciplinar (consulta ao PEI + pareceres)"
+                            }
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              isCoord
+                                ? "bg-[#EAF2FB] text-[#1F3F7A]"
+                                : "bg-[#A99BE8]/30 text-[#1F3F7A]"
+                            }`}
+                          >
+                            {isCoord ? "Coordenador(a) do PEI" : espLabel}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="px-4 py-3 text-slate-600">
                     <div>{calcularIdade(a.data_nascimento)} anos</div>
@@ -422,6 +552,31 @@ export function ListaCriancasClient({
                         <FileText className="h-3.5 w-3.5" />
                         PEI
                       </Link>
+                      {(a.profissional_responsavel_id === criadorId || usuarioTipo === "master") && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const novoArq = !a.arquivado;
+                            const msg = novoArq
+                              ? `Arquivar ${a.nome}? O prontuário continua salvo em modo consulta pela LGPD e a licença fica livre.`
+                              : `Reativar ${a.nome} na sua carteira ativa?`;
+                            if (!confirm(msg)) return;
+                            const supa = createVerticeBrowserClient();
+                            await supa
+                              .from("alunos")
+                              .update({
+                                arquivado: novoArq,
+                                arquivado_em: novoArq ? new Date().toISOString() : null,
+                              })
+                              .eq("id", a.id);
+                            router.refresh();
+                          }}
+                          className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+                          title={a.arquivado ? "Reativar criança" : "Arquivar para liberar licença"}
+                        >
+                          {a.arquivado ? "Reativar" : "Arquivar"}
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -635,7 +790,10 @@ export function ListaCriancasClient({
                     <input
                       type="checkbox"
                       checked={form.possui_laudo}
-                      onChange={(e) => setForm({ ...form, possui_laudo: e.target.checked })}
+                      onChange={(e) => {
+                        setForm({ ...form, possui_laudo: e.target.checked });
+                        if (!e.target.checked) setArquivoLaudoNovo(null);
+                      }}
                       className="h-4 w-4 rounded accent-[#1B4965]"
                     />
                     Possui laudo médico anexado? (Via B)
@@ -650,6 +808,18 @@ export function ListaCriancasClient({
                     Ativar Prancha Visual CAA no App do Aluno
                   </label>
                 </div>
+                {form.possui_laudo && (
+                  <div className="rounded-xl border border-dashed border-[#5A94D4]/60 bg-[#EAF2FB]/45 p-3 space-y-2">
+                    <p className="text-[11px] font-extrabold text-[#1F3F7A]">Anexar Laudo Médico (PDF ou Foto — opcional agora, você também pode anexar depois na ficha)</p>
+                    <input type="file" accept="application/pdf,image/*" onChange={(e) => setArquivoLaudoNovo(e.target.files?.[0] || null)} className="block w-full text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-[#1F3F7A] file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-white hover:file:opacity-90" />
+                    {arquivoLaudoNovo && (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
+                        <input value={laudoMedicoNome} onChange={(e) => setLaudoMedicoNome(e.target.value)} placeholder="Médico emissor / CRM (opcional)" className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs" />
+                        <input value={laudoCidNovo} onChange={(e) => setLaudoCidNovo(e.target.value)} placeholder="CID (opcional, ex.: F90.0)" className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs" />
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div>

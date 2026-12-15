@@ -9,9 +9,6 @@ function sanitizeFileName(name: string): string {
     .slice(0, 80);
 }
 
-/**
- * Faz upload de foto de perfil (profissional ou criança) para o bucket público `vertice-avatars`.
- */
 export async function uploadVerticeAvatar(
   pasta: "alunos" | "perfis",
   entityId: string,
@@ -38,19 +35,14 @@ export async function uploadVerticeAvatar(
   return { publicUrl: data.publicUrl };
 }
 
-/**
- * Faz upload de PDFs, fotos ou áudios (provas, atividades BNCC, laudos, pareceres, relatos e passeios)
- * para o bucket privado `vertice-documentos` (LGPD Art. 14).
- * Retorna o link autenticado `/api/arquivos?path=...`.
- */
 export async function uploadVerticeDocumento(
-  categoria: "atividades" | "provas" | "laudos" | "pareceres" | "relatos" | "audios",
-  alunoId: string,
+  categoria: "atividades" | "provas" | "laudos" | "pareceres" | "receitas" | "relatos" | "audios" | "institucional",
+  entityId: string,
   file: File
 ): Promise<{ secureUrl?: string; storagePath?: string; error?: string }> {
   const supabase = createVerticeBrowserClient();
   const safeName = sanitizeFileName(file.name);
-  const path = `${categoria}/${alunoId}/${Date.now()}_${safeName}`;
+  const path = `${categoria}/${entityId}/${Date.now()}_${safeName}`;
 
   const { error } = await supabase.storage
     .from("vertice-documentos")

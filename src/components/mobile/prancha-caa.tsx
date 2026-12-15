@@ -125,6 +125,14 @@ export function PranchaCaa({
         p_resumo_pictogramas: texto,
         p_fala_completa: falaCompleta,
       });
+      await supabase.rpc("vertice_registrar_notificacao_familia", {
+        p_aluno_id: alunoId,
+        p_tipo: temAlertaSensorial ? "caa_urgente" : "caa_pedido",
+        p_titulo: temAlertaSensorial
+          ? `Prancha CAA — ${alunoNome} precisa de atenção`
+          : `Prancha CAA — ${alunoNome} enviou um pedido`,
+        p_mensagem: `${texto} — "${falaCompleta}"`,
+      });
       setEnviadoOk(true);
       onAvisoRegistrado?.(`Pedido enviado: ${texto}`);
     } catch {

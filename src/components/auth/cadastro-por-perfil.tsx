@@ -41,18 +41,12 @@ const OPCOES_PERFIL: Array<{
     icon: GraduationCap,
   },
   {
-    id: "profissional_apoio",
-    titulo: "Profissional de Apoio",
-    subtitulo: "Fono, TO, Psicóloga ou parceiro: envie pareceres e PDFs.",
-    ambiente: "App Mobile",
-    icon: Stethoscope,
-  },
-  {
     id: "profissional",
-    titulo: "Profissional Responsável",
-    subtitulo: "Coordene o PEI, gerencie crianças, códigos de convite e equipe.",
-    ambiente: "Painel Web + Mobile",
-    icon: ShieldCheck,
+    titulo: "Profissional",
+    subtitulo:
+      "Psicopedagogo, Fono, TO, Psicólogo, Médico ou Especialista: coordene PEIs ou atue em equipe multidisciplinar.",
+    ambiente: "Painel Web + App Mobile",
+    icon: Stethoscope,
   },
 ];
 
@@ -371,6 +365,9 @@ export function CadastroPorPerfil({ codigoInicial = "" }: { codigoInicial?: stri
             {mostrarSenha ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>
         </div>
+        <p className="text-[11px] text-[#1F3F7A]/70">
+          Use pelo menos 8 caracteres, misturando letras e números (ex.: Vertice2026).
+        </p>
       </div>
 
       {perfil !== "profissional" && (

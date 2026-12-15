@@ -10,6 +10,17 @@ export default async function CuradoriaIaPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
+  const [licCurRes, perfCurRes] = await Promise.all([
+    supabase.rpc("vertice_meu_status_licenca"),
+    supabase.from("perfis_usuarios").select("tipo").eq("id", user?.id || "").maybeSingle(),
+  ]);
+  const isMasterCur = perfCurRes.data?.tipo === "master" || perfCurRes.data?.tipo === "adm";
+  const licCur: any = licCurRes.data || null;
+  if (!isMasterCur && (!licCur || licCur.status === "equipe_gratuita")) {
+    const { redirect } = await import("next/navigation");
+    redirect("/profissional/dashboard");
+  }
+
   if (!user) {
     redirect("/login");
   }

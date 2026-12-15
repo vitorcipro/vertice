@@ -151,6 +151,14 @@ interface DashboardProps {
   appointments: AppointmentItem[];
   criticalAlerts?: CriticalAlertItem[];
   supportIndications?: SupportIndicationItem[];
+  equipeStudents?: Array<{
+    id: string;
+    nome: string;
+    condicao_hipotese: string;
+    progresso_metas_atual: number;
+  }>;
+  usuarioEspecialidade?: string | null;
+  isPlanoGratuito?: boolean;
 }
 
 type KpiCardKey =
@@ -313,6 +321,9 @@ export function DashboardInteractive({
   appointments,
   criticalAlerts = [],
   supportIndications = [],
+  equipeStudents = [],
+  usuarioEspecialidade = null,
+  isPlanoGratuito = false,
 }: DashboardProps) {
   const router = useRouter();
 
@@ -771,6 +782,146 @@ export function DashboardInteractive({
         </div>
       )}
 
+      {/* BLOCO DEDICADO: EQUIPE MULTIDISCIPLINAR (ex.: Fono, TO, Neuropediatra, Psicólogo) */}
+      {equipeStudents.length > 0 && (
+        <section className="rounded-2xl border-2 border-[#A99BE8]/55 bg-gradient-to-r from-[#EAF2FB]/85 via-white to-[#A99BE8]/15 p-5 shadow-xs">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold text-[#1F3F7A]">
+                  Crianças na sua Equipe Multidisciplinar ({equipeStudents.length})
+                </h2>
+                <span className="rounded-full bg-[#A99BE8]/30 px-2.5 py-0.5 text-[10px] font-extrabold text-[#1F3F7A]">
+                  {usuarioEspecialidade?.trim()
+                    ? `${usuarioEspecialidade.trim()} • Equipe`
+                    : "Equipe Multidisciplinar"}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-[#575755]">
+                Você atua como especialista convidado(a) nestes casos: consulte o PEI, registre pareceres, receitas e acompanhe a evolução.
+              </p>
+            </div>
+            <Link
+              href="/profissional/criancas"
+              className="rounded-xl bg-[#1F3F7A] px-3.5 py-2 text-xs font-extrabold text-white hover:opacity-95"
+            >
+              Ver lista completa →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {equipeStudents.map((al) => (
+              <div
+                key={al.id}
+                className="flex flex-col justify-between rounded-xl border border-[#5A94D4]/30 bg-white p-3.5 shadow-2xs"
+              >
+                <div>
+                  <p className="text-sm font-extrabold text-[#1F3F7A]">{al.nome}</p>
+                  <p className="mt-0.5 text-[11px] text-[#575755]">{al.condicao_hipotese}</p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className="h-full rounded-full bg-[#5A94D4]"
+                        style={{ width: `${Math.min(100, Math.round(al.progresso_metas_atual || 0))}%` }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-extrabold text-[#1F3F7A]">
+                      {Math.round(al.progresso_metas_atual || 0)}%
+                    </span>
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center gap-2 pt-2 border-t border-slate-100">
+                  <Link
+                    href={`/profissional/criancas/${al.id}/apoio`}
+                    className="flex-1 rounded-lg bg-[#EAF2FB] py-1.5 text-center text-[11px] font-extrabold text-[#1F3F7A] hover:bg-[#5A94D4]/20"
+                  >
+                    Abrir Ficha &amp; Pareceres
+                  </Link>
+                  <Link
+                    href={`/profissional/criancas/${al.id}/pei`}
+                    className="rounded-lg bg-[#1F3F7A] px-3 py-1.5 text-[11px] font-extrabold text-white hover:opacity-95"
+                  >
+                    Consultar PEI
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* DASHBOARD ENXUTO PARA PLANO GRATUITO (EQUIPE CONVIDADA):
+          Mantém Crianças da Equipe, Agenda/Calendário e Bibliotecas & Jogos;
+          oculta Visão Geral, Central de Ação Rápida, Assistente IA e Progresso */}
+      {isPlanoGratuito && (
+        <div className="space-y-5">
+          {equipeStudents.length === 0 && (
+            <section className="rounded-2xl border border-[#5A94D4]/35 bg-white p-6 text-center shadow-xs">
+              <p className="text-sm font-extrabold text-[#1F3F7A]">
+                Bem-vindo(a) ao Vértice — Plano Gratuito (Equipe Multidisciplinar)
+              </p>
+              <p className="mt-1 text-xs text-slate-600">
+                Assim que um coordenador compartilhar uma criança com você, ela aparecerá aqui para você acompanhar a ficha, registrar relatos, pareceres, receitas e consultar o PEI.
+              </p>
+            </section>
+          )}
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {/* Agenda / Calendário */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-[#1F3F7A]">
+                  Próximos Compromissos (Agenda)
+                </h2>
+                <Link
+                  href="/profissional/agenda"
+                  className="text-xs font-bold text-[#5A94D4] hover:text-[#1F3F7A]"
+                >
+                  Abrir Calendário →
+                </Link>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-4 text-xs text-slate-600 space-y-2.5"><p>Organize seus atendimentos, devolutivas com famílias e reuniões da equipe multidisciplinar no calendário interativo.</p><Link href="/profissional/agenda" className="inline-flex rounded-xl bg-[#1F3F7A] px-3.5 py-2 text-xs font-extrabold text-white hover:opacity-95">Ver minha Agenda &amp; Calendário →</Link></div>
+            </section>
+
+            {/* Bibliotecas, Jogos & Upgrade */}
+            <section className="flex flex-col justify-between rounded-2xl border border-[#5A94D4]/30 bg-gradient-to-br from-[#EAF2FB]/65 via-white to-white p-5 shadow-xs">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#1F3F7A]">
+                  Jogos Educativos &amp; Rede Multidisciplinar
+                </h2>
+                <p className="mt-1 text-xs text-slate-600">
+                  Explore a biblioteca de jogos adaptados (TDAH, Dislexia, TEA), conecte-se com outros especialistas e gerencie sua agenda — tudo incluso no seu plano gratuito.
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Link
+                    href="/profissional/bibliotecas"
+                    className="rounded-xl bg-[#1F3F7A] px-3.5 py-2 text-xs font-extrabold text-white hover:opacity-95"
+                  >
+                    Abrir Bibliotecas &amp; Jogos →
+                  </Link>
+                  <Link
+                    href="/profissional/profissionais"
+                    className="rounded-xl border border-[#5A94D4]/40 bg-white px-3.5 py-2 text-xs font-bold text-[#1F3F7A] hover:bg-[#EAF2FB]"
+                  >
+                    Rede de Profissionais
+                  </Link>
+                </div>
+              </div>
+
+              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-[11px] text-amber-950">
+                <strong>Quer coordenar suas próprias crianças com PEI e IA?</strong> Cadastre sua 1ª criança na aba{" "}
+                <Link href="/profissional/criancas" className="font-extrabold underline">
+                  Crianças
+                </Link>{" "}
+                para iniciar <strong>7 dias de teste grátis</strong> (sem cobrança automática).
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {!isPlanoGratuito && (
+      <>
       {/* ====================================================================
           BLOCO 1 — VISÃO GERAL DAS CRIANÇAS (ENGRENAGEM REORDENAR + OCULTAR + BANCO)
          ==================================================================== */}
@@ -1541,6 +1692,8 @@ export function DashboardInteractive({
           </section>
         </aside>
       </div>
+      </>
+      )}
     </div>
   );
 }

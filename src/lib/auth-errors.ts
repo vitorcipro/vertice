@@ -13,16 +13,32 @@ export function mensagemErroAuth(message: string) {
     texto.includes("user already registered") ||
     texto.includes("already been registered")
   ) {
-    return "Já existe uma conta com este e-mail.";
+    return "Já existe uma conta com este e-mail. Use 'Entrar' ou clique em 'Esqueci minha senha'.";
   }
 
   if (
-    (texto.includes("password") && texto.includes("at least")) ||
-    texto.includes("password should contain") ||
-    texto.includes("weak_password") ||
-    texto.includes("weak password")
+    texto.includes("password") &&
+    (texto.includes("at least") ||
+      texto.includes("should contain") ||
+      texto.includes("weak") ||
+      texto.includes("length"))
   ) {
-    return "A senha precisa ter pelo menos 8 caracteres (misture letras e números).";
+    const faltas: string[] = [];
+    const matchMin = texto.match(/at least (\d+)/);
+    if (matchMin) {
+      faltas.push(`ter pelo menos ${matchMin[1]} caracteres`);
+    }
+    if (texto.includes("uppercase")) faltas.push("conter letra maiúscula");
+    if (texto.includes("lowercase")) faltas.push("conter letra minúscula");
+    if (texto.includes("digit") || texto.includes("number")) faltas.push("conter número");
+    if (texto.includes("symbol") || texto.includes("special")) {
+      faltas.push("conter caractere especial (ex.: ! @ # $)");
+    }
+
+    if (faltas.length > 0) {
+      return `Senha fora do padrão exigido: precisa ${faltas.join(", ")}.`;
+    }
+    return "A senha precisa ter pelo menos 8 caracteres, misturando letras e números (e símbolo se solicitado).";
   }
 
   if (

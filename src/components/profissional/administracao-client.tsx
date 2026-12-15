@@ -18,14 +18,24 @@ import {
   Lock,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
+import { MeuPlanoTab } from "@/components/profissional/meu-plano-tab";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface AdminProps {
   perfil: any;
+  userId?: string;
   userEmail: string;
   alunos: any[];
   vinculos: any[];
   logsIa: any[];
+  licencaStatus?: any;
+  planosSaas?: any[];
+  faturasSaas?: any[];
+  historicoLicencas?: any[];
+  docsLegais?: any[];
+  abaInicial?: string;
+  isPlanoGratuito?: boolean;
+  criadoEmUsuario?: string | null;
 }
 
 function gerarCodigoConvite(nomeAluno: string): string {
@@ -45,21 +55,45 @@ function formatarPapelExibicao(papel?: string | null): string {
   if (p === "pai") return "Família / Responsável";
   if (p === "professor") return "Escola";
   if (p === "aluno") return "Criança";
-  if (p === "profissional_apoio") return "Profissional de Apoio";
-  if (p === "profissional" || p === "profissional_responsavel") return "Profissional Responsável";
+  if (p === "profissional_apoio") return "Equipe Multidisciplinar";
+  if (p === "profissional" || p === "profissional_responsavel") return "Coordenador(a) do PEI";
   if (p === "adm" || p === "master") return "Coordenação";
   return papel || "Participante";
 }
 
 export function AdministracaoClient({
   perfil,
+  userId = "",
   userEmail,
   alunos,
   vinculos,
   logsIa,
+  licencaStatus = null,
+  planosSaas = [],
+  faturasSaas = [],
+  historicoLicencas = [],
+  docsLegais = [],
+  abaInicial = "convites",
+  isPlanoGratuito = false,
+  criadoEmUsuario = null,
 }: AdminProps) {
   const router = useRouter();
-  const [aba, setAba] = useState<"convites" | "auditoria" | "clinica">("convites");
+  const initialTab = (
+    isPlanoGratuito
+      ? abaInicial === "clinica"
+        ? "clinica"
+        : "plano"
+      : ["convites", "auditoria", "clinica", "plano"].includes(abaInicial)
+      ? abaInicial
+      : "convites"
+  ) as "convites" | "auditoria" | "clinica" | "plano";
+  const [aba, setAba] = useState<"convites" | "auditoria" | "clinica" | "plano">(initialTab);
+  const [modalAuditoriaLog, setModalAuditoriaLog] = useState<any | null>(null);
+  const [ragAdicionar, setRagAdicionar] = useState(false);
+  const [ragEscopo, setRagEscopo] = useState<"crianca" | "clinica">("crianca");
+  const [ragTitulo, setRagTitulo] = useState("");
+  const [ragConteudo, setRagConteudo] = useState("");
+  const [modalTermoAceito, setModalTermoAceito] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [copiadoId, setCopiadoId] = useState<string | null>(null);
@@ -251,7 +285,7 @@ export function AdministracaoClient({
             </p>
           </div>
 
-          {aba === "convites" && (
+          {!isPlanoGratuito && aba === "convites" && (
             <button
               type="button"
               onClick={() => setModalConvite(true)}
@@ -265,7 +299,7 @@ export function AdministracaoClient({
 
         {/* 3 Abas */}
         <div className="mt-4 flex flex-wrap gap-2 border-t border-[#BFBFBF]/60 pt-4">
-          <button
+          {!isPlanoGratuito && (<><button
             type="button"
             onClick={() => setAba("convites")}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
@@ -294,7 +328,7 @@ export function AdministracaoClient({
                 {pendentesCount}
               </span>
             )}
-          </button>
+          </button></>)}
 
           <button
             type="button"
@@ -307,6 +341,23 @@ export function AdministracaoClient({
           >
             <Building2 className="h-4 w-4" />
             Dados da Clínica &amp; Regras Éticas
+          </button>
+          <button
+            type="button"
+            onClick={() => setAba("plano")}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              aba === "plano"
+                ? "bg-[#1F3F7A] text-white shadow-xs"
+                : "bg-[#EAF2FB] text-[#1F3F7A] hover:bg-white"
+            }`}
+          >
+            <ShieldCheck className="h-4 w-4 text-[#E9A80B]" />
+            Meu Plano &amp; Licenças
+            {faturasSaas.some((f: any) => f.status === "pendente" || f.status === "atrasada") && (
+              <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                !
+              </span>
+            )}
           </button>
         </div>
       </section>
@@ -499,7 +550,7 @@ export function AdministracaoClient({
                       </span>
                       <button
                         type="button"
-                        onClick={() => handleValidarLogIa(l.id)}
+                        onClick={() => { setModalAuditoriaLog(l); setRagAdicionar(false); setRagEscopo(l.aluno_id ? "crianca" : "clinica"); setRagTitulo("Orientação IA validada"); setRagConteudo(l.resposta_ia || l.resumo_para_profissional || ""); }}
                         className="rounded-lg bg-[#284C3D] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
                       >
                         ✓ Dar Ciência &amp; Validar
@@ -516,6 +567,19 @@ export function AdministracaoClient({
       {/* ====================================================================
           ABA 3 — DADOS DA CLÍNICA & REGRAS ÉTICAS IMUTÁVEIS
          ==================================================================== */}
+      {aba === "plano" && (
+        <MeuPlanoTab
+          usuarioId={userId || perfil?.id || ""}
+          isMaster={perfil?.tipo === "master" || perfil?.tipo === "adm"}
+          isPlanoGratuito={isPlanoGratuito}
+          alunos={alunos}
+          licencaStatus={licencaStatus}
+          planos={planosSaas}
+          faturas={faturasSaas}
+          historicoLicencas={historicoLicencas}
+        />
+      )}
+
       {aba === "clinica" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <section className="rounded-2xl border border-[#D1D3CB] bg-white p-6 shadow-xs">
@@ -595,50 +659,116 @@ export function AdministracaoClient({
             </form>
           </section>
 
-          {/* Painel de Salvaguardas Éticas e LGPD (somente leitura — Camada 0 imutável) */}
-          <section className="rounded-2xl border border-[#D1D3CB] bg-white p-6 shadow-xs">
-            <div className="mb-3 flex items-center gap-2">
-              <Lock className="h-5 w-5 text-[#284C3D]" />
-              <h3 className="text-base font-bold text-[#152A21]">
-                Salvaguardas Éticas &amp; LGPD Ativas (Camada 0)
-              </h3>
-            </div>
-            <p className="mb-4 text-xs text-[#575755]">
-              Regras estruturais blindadas no núcleo do Agente Vértice para proteção de menores e governança clínica:
-            </p>
+          {/* Painel de Salvaguardas Éticas, Leis (LGPD / MEC) e Termos de Uso — Gerenciado pela Vértice Ltda */}
+          <div className="space-y-5">
+            <section className="rounded-2xl border border-[#D1D3CB] bg-white p-6 shadow-xs">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-5 w-5 text-[#284C3D]" />
+                  <h3 className="text-base font-bold text-[#152A21]">
+                    Salvaguardas Éticas &amp; LGPD Ativas (Camada 0)
+                  </h3>
+                </div>
+                <span className="rounded-full bg-[#EAF2FB] px-2.5 py-0.5 text-[10px] font-extrabold text-[#1F3F7A]">
+                  Regra Institucional Vértice
+                </span>
+              </div>
+              <p className="mb-4 text-xs text-[#575755]">
+                Diretrizes estruturais mantidas pela plataforma Vértice (Vértice) para proteção de menores e governança clínica:
+              </p>
 
-            <ul className="space-y-2.5 text-xs text-[#363636]">
-              {[
-                {
-                  titulo: "Entrada Funcional sem Laudo (Via A)",
-                  desc: "Acolhimento e adaptações imediatas sem exigir diagnóstico médico fechado (NT MEC/SECADI nº 04/2014).",
-                },
-                {
-                  titulo: "Validação Humana Obrigatória (Human-in-the-Loop)",
-                  desc: "Nenhum plano PEI, meta ou alteração medicamentosa é aplicado por Pais, Escola ou IA sem sua aprovação.",
-                },
-                {
-                  titulo: "Compartimentalização LGPD (Art. 14)",
-                  desc: "Professores veem apenas barreiras funcionais e adaptações DUA; prontuário clínico e notas familiares permanecem sigilosos.",
-                },
-                {
-                  titulo: "Filtro Científico & Radar de Proteção",
-                  desc: "Bloqueio automático de terapias sem evidência e alerta prioritário em sinais de dor aguda, bullying ou risco.",
-                },
-              ].map((item) => (
-                <li
-                  key={item.titulo}
-                  className="rounded-xl border border-[#E7F7F0] bg-[#EAF2FB]/45 p-3"
-                >
-                  <p className="flex items-center gap-1.5 font-bold text-[#1F3F7A]">
-                    <Sparkles className="h-3.5 w-3.5 text-[#5A94D4]" />
-                    {item.titulo}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-[#575755]">{item.desc}</p>
-                </li>
-              ))}
-            </ul>
-          </section>
+              <ul className="space-y-2.5 text-xs text-[#363636]">
+                {((docsLegais || []).filter((d: any) => d.tipo === "salvaguarda").length > 0
+                  ? (docsLegais || []).filter((d: any) => d.tipo === "salvaguarda")
+                  : [
+                      {
+                        id: "def1",
+                        titulo: "Entrada Funcional sem Laudo (Via A)",
+                        descricao:
+                          "Acolhimento e adaptações imediatas sem exigir diagnóstico médico fechado (NT MEC/SECADI nº 04/2014).",
+                      },
+                      {
+                        id: "def2",
+                        titulo: "Validação Humana Obrigatória (Human-in-the-Loop)",
+                        descricao:
+                          "Nenhum plano PEI, meta ou alteração medicamentosa é aplicado por Pais, Escola ou IA sem sua aprovação.",
+                      },
+                      {
+                        id: "def3",
+                        titulo: "Compartimentalização LGPD (Art. 14)",
+                        descricao:
+                          "Professores veem apenas barreiras funcionais e adaptações DUA; prontuário clínico e notas familiares permanecem sigilosos.",
+                      },
+                      {
+                        id: "def4",
+                        titulo: "Filtro Científico & Radar de Proteção",
+                        descricao:
+                          "Bloqueio automático de terapias sem evidência e alerta prioritário em sinais de dor aguda, bullying ou risco.",
+                      },
+                    ]
+                ).map((item: any) => (
+                  <li
+                    key={item.id || item.titulo}
+                    className="rounded-xl border border-[#E7F7F0] bg-[#EAF2FB]/45 p-3"
+                  >
+                    <p className="flex items-center gap-1.5 font-bold text-[#1F3F7A]">
+                      <Sparkles className="h-3.5 w-3.5 text-[#5A94D4]" />
+                      {item.titulo}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#575755]">{item.descricao}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {/* Biblioteca Legal, LGPD & Termos de Uso disponíveis para leitura permanente */}
+            <section className="rounded-2xl border border-[#5A94D4]/35 bg-white p-6 shadow-xs">
+              <div className="mb-2 flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-[#1F3F7A]" />
+                <h3 className="text-base font-bold text-[#1F3F7A]">
+                  Leis, Normas (LGPD / MEC) &amp; Termos de Uso do Vértice
+                </h3>
+              </div>
+              <p className="mb-4 text-xs text-[#575755]">
+                Documentos de referência e termos vigentes disponíveis para consulta a qualquer momento:
+              </p>
+
+              <div className="space-y-2.5 text-xs">
+                {(docsLegais || [])
+                  .filter((d: any) => d.tipo !== "salvaguarda")
+                  .map((doc: any) => (
+                    <div
+                      key={doc.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-extrabold text-[#1F3F7A]">{doc.titulo}</span>
+                          {doc.versao && (
+                            <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-slate-500 border border-slate-200">
+                              v{doc.versao}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-600">{doc.descricao}</p>
+                      </div>
+                      {doc.url_arquivo ? (
+                        <a
+                          href={doc.url_arquivo}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="shrink-0 rounded-lg bg-[#1F3F7A] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
+                        >
+                          Ler Documento →
+                        </a>
+                      ) : (
+                        <button type="button" onClick={() => setModalTermoAceito(true)} className="shrink-0 cursor-pointer rounded-lg bg-[#1F3F7A] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95">Ler Termo Aceito →</button>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            </section>
+          </div>
         </div>
       )}
 
@@ -712,6 +842,239 @@ export function AdministracaoClient({
           </div>
         </div>
       )}
+
+      {/* MODAL AUDITORIA IA — REVISÃO + OPÇÃO DE ADICIONAR NA BASE RAG */}
+      {modalAuditoriaLog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl text-xs">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#1F3F7A]">
+                  Auditoria de Interação IA &amp; Base RAG
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Revise a orientação da IA antes de dar ciência — você pode aproveitá-la na memória RAG da plataforma.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalAuditoriaLog(null)}
+                className="cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <p className="text-[10px] font-extrabold uppercase text-slate-400">
+                  Pergunta / Relato ({formatarPapelExibicao(modalAuditoriaLog.usuario_papel)})
+                </p>
+                <p className="mt-1 whitespace-pre-line text-slate-800">
+                  {modalAuditoriaLog.mensagem_usuario || "—"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/45 p-3">
+                <p className="text-[10px] font-extrabold uppercase text-[#5A94D4]">
+                  Resposta / Orientação da IA
+                </p>
+                <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-line text-[#1F3F7A]">
+                  {modalAuditoriaLog.resposta_ia || modalAuditoriaLog.resumo_para_profissional || "—"}
+                </p>
+              </div>
+
+              {/* Opção de adicionar na Base RAG da IA */}
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-3">
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={ragAdicionar}
+                    onChange={(e) => setRagAdicionar(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#1F3F7A]"
+                  />
+                  <span>
+                    <strong className="block text-[#1F3F7A]">
+                      Adicionar esta orientação na Base RAG da IA
+                    </strong>
+                    <span className="text-[11px] text-slate-600">
+                      Permite que o Agente Vértice utilize este aprendizado validado nas próximas interações.
+                    </span>
+                  </span>
+                </label>
+
+                {ragAdicionar && (
+                  <div className="space-y-2.5 border-t border-indigo-200/70 pt-2.5">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 font-bold text-[#1F3F7A]">
+                        <input
+                          type="radio"
+                          name="ragEscopo"
+                          checked={ragEscopo === "crianca"}
+                          onChange={() => setRagEscopo("crianca")}
+                          className="accent-[#1F3F7A]"
+                        />
+                        Apenas para esta criança
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 font-bold text-[#1F3F7A]">
+                        <input
+                          type="radio"
+                          name="ragEscopo"
+                          checked={ragEscopo === "clinica"}
+                          onChange={() => setRagEscopo("clinica")}
+                          className="accent-[#1F3F7A]"
+                        />
+                        Regra geral da minha clínica (RAG)
+                      </label>
+                    </div>
+
+                    <input
+                      value={ragTitulo}
+                      onChange={(e) => setRagTitulo(e.target.value)}
+                      placeholder="Título curto da diretriz (ex.: Estratégia para leitura sem ansiedade)"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                    <textarea
+                      rows={3}
+                      value={ragConteudo}
+                      onChange={(e) => setRagConteudo(e.target.value)}
+                      placeholder="Revise ou adapte o texto que será gravado na Base RAG..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalAuditoriaLog(null)}
+                className="cursor-pointer rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={salvando}
+                onClick={async () => {
+                  setSalvando(true);
+                  try {
+                    const supabase = createVerticeBrowserClient();
+                    const { data, error } = await supabase.rpc("vertice_auditar_log_ia_e_rag", {
+                      p_log_id: modalAuditoriaLog.id,
+                      p_adicionar_rag: ragAdicionar,
+                      p_escopo_rag: ragEscopo,
+                      p_aluno_id: modalAuditoriaLog.aluno_id || null,
+                      p_titulo: ragTitulo.trim() || "Orientação validada em auditoria IA",
+                      p_conteudo: ragConteudo.trim(),
+                    });
+                    if (error) {
+                      alert("Erro ao auditar interação: " + error.message);
+                    } else {
+                      notify(
+                        data?.rag_salvo
+                          ? "Ciência registrada e orientação adicionada à Base RAG da IA!"
+                          : "Interação auditada e marcada como validada!"
+                      );
+                      setModalAuditoriaLog(null);
+                      router.refresh();
+                    }
+                  } finally {
+                    setSalvando(false);
+                  }
+                }}
+                className="cursor-pointer rounded-xl bg-emerald-700 px-5 py-2 font-extrabold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {salvando
+                  ? "Salvando..."
+                  : ragAdicionar
+                  ? "Confirmar Ciência + Salvar no RAG"
+                  : "Confirmar Ciência"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL LEITURA PERMANENTE DO TERMO DE USO & PRIVACIDADE ACEITO */}
+      {modalTermoAceito && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl text-xs">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#1F3F7A]">
+                  Termos de Uso &amp; Política de Privacidade — Registro de Aceite
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Documento vigente na Plataforma Vértice (LGPD — Lei nº 13.709/2018, Art. 14).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalTermoAceito(false)}
+                className="cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-[#1F3F7A]">
+              <div>
+                <span className="block text-[10px] font-bold uppercase text-emerald-700">Entrada na Plataforma</span>
+                <strong className="text-xs">
+                  {criadoEmUsuario
+                    ? new Date(criadoEmUsuario).toLocaleDateString("pt-BR")
+                    : perfil?.criado_em
+                    ? new Date(perfil.criado_em).toLocaleDateString("pt-BR")
+                    : "Registrada no cadastro"}
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[10px] font-bold uppercase text-emerald-700">Aceite Registrado em</span>
+                <strong className="text-xs">
+                  {perfil?.lgpd_aceite_em
+                    ? new Date(perfil.lgpd_aceite_em).toLocaleString("pt-BR")
+                    : "Aceito no ingresso"}
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[10px] font-bold uppercase text-emerald-700">Versão Vigente</span>
+                <strong className="text-xs">{perfil?.lgpd_aceite_versao || "1.0-2026-12"}</strong>
+              </div>
+            </div>
+
+            <div className="vertice-scroll max-h-[340px] space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-4 leading-relaxed text-slate-700">
+              <p>
+                <strong>1. FINALIDADE E PROTEÇÃO DE MENORES (LGPD Art. 14):</strong> O Vértice trata dados clínicos, pedagógicos e familiares estritamente no melhor interesse da criança ou adolescente, sob coordenação humana obrigatória e mediante consentimento dos responsáveis legais.
+              </p>
+              <p>
+                <strong>2. COMPARTIMENTALIZAÇÃO DE ACESSOS:</strong> Informações sensíveis de saúde, laudos médicos e relatos familiares permanecem restritas aos perfis autorizados. Professores e escolas recebem somente barreiras funcionais, adaptações DUA e cuidados expressamente liberados.
+              </p>
+              <p>
+                <strong>3. VALIDAÇÃO HUMANA &amp; USO DE IA:</strong> O Assistente Vértice atua exclusivamente como ferramenta de apoio à síntese e organização; nenhuma decisão clínica, meta bimestral ou prescrição é aplicada sem validação expressa de profissional habilitado.
+              </p>
+              <p>
+                <strong>4. GUARDA LEGAL E DIREITOS DO TITULAR:</strong> Prontuários e registros de evolução podem ser arquivados em modo consulta (sem consumir licença ativa), preservando o histórico pelo prazo legal e garantindo aos responsáveis acesso, retificação ou revogação de compartilhamento a qualquer tempo.
+              </p>
+              <p>
+                <strong>5. ATUALIZAÇÕES DE TERMOS:</strong> Sempre que houver atualização relevante destes Termos de Uso ou Política de Privacidade, a nova versão ficará disponível nesta tela e será submetida para novo aceite auditável.
+              </p>
+            </div>
+
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setModalTermoAceito(false)}
+                className="cursor-pointer rounded-xl bg-[#1F3F7A] px-5 py-2 font-extrabold text-white"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

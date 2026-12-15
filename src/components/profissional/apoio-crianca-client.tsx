@@ -24,6 +24,8 @@ import {
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { AnexoMidiaRelato } from "@/components/mobile/anexo-midia-relato";
 import { uploadVerticeDocumento } from "@/lib/vertice-storage";
+import { MedicamentosReceitaCard } from "@/components/profissional/medicamentos-receita-card";
+import { LaudosMedicosCard } from "@/components/profissional/laudos-medicos-card";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface ApoioProps {
@@ -41,6 +43,9 @@ interface ApoioProps {
   bibliotecaJogos: any[];
   bibliotecaAtividades: any[];
   indicacoesIniciais: any[];
+  medicamentosIniciais?: any[];
+  laudosIniciais?: any[];
+  perfilAtual?: any;
 }
 
 function calcularIdade(dataNasc?: string | null): string {
@@ -69,6 +74,9 @@ export function ApoioCriancaClient({
   bibliotecaJogos,
   bibliotecaAtividades,
   indicacoesIniciais,
+  medicamentosIniciais = [],
+  laudosIniciais = [],
+  perfilAtual = null,
 }: ApoioProps) {
   const router = useRouter();
   const pdfRef = useRef<HTMLInputElement>(null);
@@ -488,13 +496,39 @@ export function ApoioCriancaClient({
                   {aluno.nivel_suporte_global || "Em definição"}
                 </p>
               </div>
-              <div className="rounded-2xl bg-[#EAF2FB]/60 p-3">
-                <p className="text-[10px] font-bold uppercase text-[#5A94D4]">Medicação &amp; Cuidados</p>
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
+                <p className="text-[10px] font-bold uppercase text-amber-800">Medicação em Uso</p>
                 <p className="mt-1 font-bold text-[#1F3F7A]">
-                  {aluno.medicacao_cuidados || "Nenhuma informada"}
+                  {(() => {
+                    const qtd = (medicamentosIniciais || []).filter((m: any) => m.ativo).length;
+                    if (qtd > 0) return `${qtd} ativa${qtd > 1 ? "s" : ""} (ver quadro abaixo)`;
+                    return aluno.medicacao_cuidados || "Nenhuma informada";
+                  })()}
                 </p>
               </div>
             </div>
+
+            <MedicamentosReceitaCard
+              alunoId={aluno.id}
+              alunoNome={aluno.nome}
+              alunoDataNascimento={aluno.data_nascimento}
+              medicacaoLegada={aluno.medicacao_cuidados}
+              medicamentosIniciais={medicamentosIniciais}
+              usuarioAtualId={userId}
+              profissionalAtual={perfilAtual}
+              podePrescrever={true}
+            />
+
+            <LaudosMedicosCard
+              alunoId={aluno.id}
+              alunoNome={aluno.nome}
+              possuiLaudoAtual={Boolean(aluno.possui_laudo)}
+              urlLaudoLegado={aluno.url_laudo || null}
+              laudosIniciais={laudosIniciais}
+              usuarioAtualId={userId}
+              profissionalAtual={perfilAtual}
+              podeAnexar={true}
+            />
 
             <div className="grid gap-3 md:grid-cols-2">
               <div className="rounded-2xl border border-[#5A94D4]/20 p-3.5">

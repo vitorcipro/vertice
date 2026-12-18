@@ -1,40 +1,51 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import {
+  Bell,
   BellRing,
-  CheckCircle2,
-  AlertTriangle,
-  Sparkles,
-  Clock,
-  Volume2,
   Check,
+  CheckCheck,
+  Calendar,
+  ShieldCheck,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface FamiliaAlertasPushProps {
   userId: string;
+  userName?: string;
   alunoId: string;
   alunoNome: string;
   notificacoesIniciais: any[];
-  metasAluno: any[];
-  rotinasAluno: any[];
+  lembretesIniciais?: any[];
+  metasAluno?: any[];
+  rotinasAluno?: any[];
   onNotify?: (msg: string) => void;
 }
 
+const TIPO_LABEL: Record<string, { label: string; cls: string }> = {
+  passeio: { label: "Passeio", cls: "bg-emerald-100 text-emerald-800" },
+  prova: { label: "Prova", cls: "bg-indigo-100 text-indigo-800" },
+  consulta: { label: "Consulta", cls: "bg-sky-100 text-sky-900" },
+  terapia: { label: "Terapia", cls: "bg-purple-100 text-purple-900" },
+};
+
 export function FamiliaAlertasPush({
   userId,
+  userName = "Responsável",
   alunoId,
   alunoNome,
   notificacoesIniciais,
-  metasAluno,
-  rotinasAluno,
+  lembretesIniciais = [],
   onNotify,
 }: FamiliaAlertasPushProps) {
   const [pushAtivo, setPushAtivo] = useState(false);
   const [notifs, setNotifs] = useState<any[]>(notificacoesIniciais || []);
-  const [expandido, setExpandido] = useState(true);
+  const [marcandoTodas, setMarcandoTodas] = useState(false);
+
+  const respPrimeiroNome = (userName || "Responsável").split(" ")[0];
+  const criancaPrimeiroNome = (alunoNome || "seu filho").split(" ")[0];
 
   useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window) {
@@ -59,14 +70,18 @@ export function FamiliaAlertasPush({
           const nova = payload.new as any;
           if (!nova?.id) return;
           setNotifs((prev) => (prev.some((x) => x.id === nova.id) ? prev : [nova, ...prev]));
+
           if (
             typeof window !== "undefined" &&
             "Notification" in window &&
             Notification.permission === "granted"
           ) {
             try {
-              new Notification(`Vértice • ${nova.titulo || "Aviso da criança"}`, {
-                body: nova.mensagem || `Nova atualização de ${alunoNome}.`,
+              const corpo = nova.mensagem
+                ? `${respPrimeiroNome}, ${nova.mensagem}`
+                : `${respPrimeiroNome}, nova atualização sobre ${criancaPrimeiroNome}.`;
+              new Notification(`Vértice • ${nova.titulo || criancaPrimeiroNome}`, {
+                body: corpo,
               });
             } catch {
               // fallback silencioso
@@ -79,11 +94,11 @@ export function FamiliaAlertasPush({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [alunoId, alunoNome]);
+  }, [alunoId, criancaPrimeiroNome, respPrimeiroNome]);
 
-  async function ativarPushFamilia() {
+  async function ativarPushCelular() {
     if (typeof window === "undefined" || !("Notification" in window)) {
-      onNotify?.("Seu navegador não suporta notificações Push.");
+      onNotify?.("Este navegador não suporta notificações Push.");
       return;
     }
     const perm = await Notification.requestPermission();
@@ -92,160 +107,189 @@ export function FamiliaAlertasPush({
       try {
         const supabase = createVerticeBrowserClient();
         await supabase.from("push_subscriptions").upsert(
-          {
-            usuario_id: userId,
-            endpoint: `pwa-familia://${userId}`,
-          },
+          { usuario_id: userId, endpoint: `pwa-familia://${userId}` },
           { onConflict: "usuario_id,endpoint" }
         );
-        new Notification("Vértice Família • Avisos Ativos", {
-          body: `Você receberá alertas imediatos de Prancha CAA, metas concluídas e rotinas de ${alunoNome}.`,
+        new Notification("Vértice • Notificações Ativas", {
+          body: `${respPrimeiroNome}, você receberá avisos de provas, passeios, consultas, terapias e conquistas de ${criancaPrimeiroNome}.`,
         });
       } catch {
         // ignora erro secundário
       }
-      onNotify?.("Push da Família ativado neste aparelho!");
+      onNotify?.("Notificações ativadas neste aparelho!");
     } else {
       onNotify?.("Permissão de notificação bloqueada no navegador.");
     }
   }
 
-  async function marcarLida(id: string) {
+  async function marcarNotifLida(id: string) {
     setNotifs((prev) => prev.map((n) => (n.id === id ? { ...n, lida: true } : n)));
+    const supabase = createVerticeBrowserClient();
+    await supabase.from("notificacoes_familia").update({ lida: true }).eq("id", id);
+  }
+
+  async function marcarTodasComoLidas() {
+    const ids = notifsAluno.map((n) => n.id);
+    if (ids.length === 0) return;
+    setMarcandoTodas(true);
+    setNotifs((prev) => prev.map((n) => (ids.includes(n.id) ? { ...n, lida: true } : n)));
     try {
       const supabase = createVerticeBrowserClient();
-      await supabase.from("notificacoes_familia").update({ lida: true }).eq("id", id);
-    } catch {
-      // ignora
+      await supabase.from("notificacoes_familia").update({ lida: true }).in("id", ids);
+      onNotify?.("Todas as notificações foram marcadas como lidas.");
+    } finally {
+      setMarcandoTodas(false);
     }
   }
 
-  const itensAtivos = useMemo(() => {
-    const doAluno = notifs.filter((n) => n.aluno_id === alunoId && !n.lida);
+  const hojeIso = new Date().toISOString().slice(0, 10);
+  const notifsAluno = notifs.filter((n) => n.aluno_id === alunoId && !n.lida).slice(0, 8);
+  const proximosEventos = (lembretesIniciais || [])
+    .filter(
+      (l) =>
+        l.aluno_id === alunoId &&
+        l.ativo !== false &&
+        (!l.data_evento || String(l.data_evento) >= hojeIso)
+    )
+    .slice(0, 4);
 
-    const rotinasPendentesHoje = (rotinasAluno || []).filter(
-      (r) => r.aluno_id === alunoId && !r.concluida_hoje && r.ativo !== false
-    );
-    const metasBaixas = (metasAluno || []).filter(
-      (m) => m.aluno_id === alunoId && Number(m.progresso_percentual || 0) < 40
-    );
-
-    const extras: any[] = [];
-    if (rotinasPendentesHoje.length > 0 && !doAluno.some((x) => x.tipo === "meta_atraso")) {
-      extras.push({
-        id: `auto-rotina-${alunoId}`,
-        tipo: "rotina_lembrete",
-        titulo: `${rotinasPendentesHoje.length} rotina(s) aguardando hoje`,
-        mensagem: `Lembrete gentil: "${rotinasPendentesHoje[0].titulo || "Rotina diária"}" ainda pode ser feita hoje com ${alunoNome}.`,
-        auto: true,
-      });
-    } else if (metasBaixas.length > 0 && doAluno.length === 0) {
-      extras.push({
-        id: `auto-meta-${alunoId}`,
-        tipo: "meta_atraso",
-        titulo: "Meta em andamento precisa de reforço",
-        mensagem: `"${metasBaixas[0].habilidade}" está em ${metasBaixas[0].progresso_percentual || 0}%. Que tal praticar 10 min hoje?`,
-        auto: true,
-      });
-    }
-
-    return [...doAluno, ...extras].slice(0, 4);
-  }, [notifs, alunoId, rotinasAluno, metasAluno, alunoNome]);
+  const totalAtivos = notifsAluno.length + proximosEventos.length;
 
   return (
-    <section className="rounded-2xl border border-[#5A94D4]/35 bg-white p-3.5 text-xs shadow-2xs space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setExpandido((v) => !v)}
-          className="flex cursor-pointer items-center gap-1.5 text-left text-[#1F3F7A]"
-        >
-          <BellRing className="h-4 w-4 text-[#5A94D4]" />
-          <span className="font-extrabold">
-            Alertas CAA &amp; Metas ({itensAtivos.length})
-          </span>
-        </button>
+    <section className="rounded-2xl border border-[#5A94D4]/30 bg-white p-4 shadow-2xs text-xs space-y-3">
+      {/* Cabeçalho limpo */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            {totalAtivos > 0 ? (
+              <BellRing className="h-4 w-4 shrink-0 text-[#5A94D4]" />
+            ) : (
+              <Bell className="h-4 w-4 shrink-0 text-slate-400" />
+            )}
+            <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#1F3F7A]">
+              Notificações
+            </h3>
+            {totalAtivos > 0 && (
+              <span className="rounded-full bg-[#1F3F7A] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                {totalAtivos}
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-[10.5px] text-slate-500">
+            Provas, passeios, consultas, terapias e novidades de {criancaPrimeiroNome}.
+          </p>
+        </div>
 
-        <button
-          type="button"
-          onClick={ativarPushFamilia}
-          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[10px] font-extrabold ${
-            pushAtivo
-              ? "bg-emerald-100 text-emerald-800"
-              : "bg-[#1F3F7A] text-white"
-          }`}
-        >
-          <BellRing className="h-3 w-3" />
-          {pushAtivo ? "Push Ativo" : "Ativar Push"}
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {!pushAtivo ? (
+            <button
+              type="button"
+              onClick={ativarPushCelular}
+              className="cursor-pointer rounded-xl border border-[#5A94D4]/45 bg-[#EAF2FB] px-2.5 py-1.5 text-[10px] font-extrabold text-[#1F3F7A] hover:bg-[#5A94D4]/20 transition"
+            >
+              Ativar no celular
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[10px] font-extrabold text-emerald-700">
+              <Check className="h-3 w-3" />
+              Push ativo
+            </span>
+          )}
+        </div>
       </div>
 
-      {!pushAtivo && (
-        <p className="rounded-xl bg-[#EAF2FB]/65 px-3 py-2 text-[10.5px] leading-relaxed text-[#1F3F7A]">
-          Ative o <strong>Push</strong> para receber na hora quando {alunoNome} usar a{" "}
-          <strong>Prancha CAA</strong> (ex.: dor, ajuda, pausa), concluir uma meta ou precisar de reforço na rotina.
-        </p>
-      )}
-
-      {expandido && itensAtivos.length > 0 && (
-        <div className="space-y-2">
-          {itensAtivos.map((item) => {
-            const isCaa = item.tipo === "caa_urgente" || item.tipo === "caa_pedido";
-            const isConquista = item.tipo === "meta_concluida" || item.tipo === "jogo_concluido";
+      {/* Próximos eventos automáticos (escola / agenda) */}
+      {proximosEventos.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#5A94D4]">
+            Próximos lembretes automáticos
+          </p>
+          {proximosEventos.map((ev) => {
+            const badge = TIPO_LABEL[ev.tipo] || {
+              label: "Agenda",
+              cls: "bg-slate-100 text-slate-700",
+            };
             return (
               <div
-                key={item.id}
-                className={`flex items-start justify-between gap-2 rounded-xl border p-2.5 ${
-                  item.tipo === "caa_urgente"
-                    ? "border-rose-300 bg-rose-50/75"
-                    : isCaa
-                    ? "border-amber-300 bg-amber-50/70"
-                    : isConquista
-                    ? "border-emerald-200 bg-emerald-50/65"
-                    : "border-[#5A94D4]/25 bg-[#EAF2FB]/45"
-                }`}
+                key={ev.id}
+                className="rounded-xl border border-[#5A94D4]/25 bg-[#EAF2FB]/40 p-2.5 space-y-1"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1 font-extrabold text-[#1F3F7A]">
-                    {item.tipo === "caa_urgente" ? (
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
-                    ) : isCaa ? (
-                      <Volume2 className="h-3.5 w-3.5 shrink-0 text-amber-700" />
-                    ) : isConquista ? (
-                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    ) : (
-                      <Clock className="h-3.5 w-3.5 shrink-0 text-[#5A94D4]" />
-                    )}
-                    <span className="truncate">{item.titulo}</span>
-                  </p>
-                  <p className="mt-0.5 text-[10.5px] leading-relaxed text-slate-700">
-                    {item.mensagem}
-                  </p>
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`rounded-full px-2 py-0.5 text-[9.5px] font-extrabold ${badge.cls}`}>
+                    {badge.label}
+                  </span>
+                  {ev.data_evento && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600">
+                      <Calendar className="h-3 w-3 text-[#5A94D4]" />
+                      {new Date(ev.data_evento + "T12:00:00").toLocaleDateString("pt-BR")}
+                      {ev.horario ? ` • ${ev.horario}` : ""}
+                    </span>
+                  )}
                 </div>
-
-                {!item.auto && (
-                  <button
-                    type="button"
-                    onClick={() => marcarLida(item.id)}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-[#1F3F7A] hover:bg-slate-50"
-                    title="Marcar como visto"
-                  >
-                    <Check className="h-3 w-3 text-emerald-600" />
-                    Visto
-                  </button>
-                )}
+                <p className="text-[11px] font-semibold text-[#1F3F7A] leading-snug">
+                  {ev.mensagem_personalizada || ev.titulo}
+                </p>
               </div>
             );
           })}
         </div>
       )}
 
-      {expandido && itensAtivos.length === 0 && (
-        <p className="flex items-center gap-1.5 rounded-xl bg-emerald-50/60 px-3 py-2 text-[11px] font-semibold text-emerald-800">
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          Tudo em dia por aqui! Você será avisado(a) assim que houver novidade.
-        </p>
+      {/* Notificações recentes recebidas */}
+      {notifsAluno.length > 0 ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+              Recebidas recentemente ({notifsAluno.length})
+            </p>
+            {notifsAluno.length > 1 && (
+              <button
+                type="button"
+                disabled={marcandoTodas}
+                onClick={marcarTodasComoLidas}
+                className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-extrabold text-[#5A94D4] hover:text-[#1F3F7A]"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                Marcar todas como lidas
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            {notifsAluno.map((n) => (
+              <div
+                key={n.id}
+                className="flex items-start justify-between gap-2.5 rounded-xl border border-amber-200/90 bg-amber-50/45 p-3 text-[11px]"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-extrabold text-[#1F3F7A] leading-snug">{n.titulo}</p>
+                  <p className="mt-0.5 text-slate-600 leading-snug">{n.mensagem}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => marcarNotifLida(n.id)}
+                  title="Marcar como lida"
+                  className="mt-0.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 transition"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        proximosEventos.length === 0 && (
+          <div className="rounded-xl bg-slate-50 p-3.5 text-center text-[11px] text-slate-500">
+            Tudo em dia! Quando houver novos avisos da escola, clínica ou conquistas de{" "}
+            <strong>{criancaPrimeiroNome}</strong>, eles aparecerão aqui.
+          </div>
+        )
       )}
+
+      <p className="flex items-center gap-1.5 border-t border-slate-100 pt-2 text-[10px] text-slate-500">
+        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+        Avisos automáticos da Escola, Clínica e conquistas — não enviamos alertas de dose de remédio.
+      </p>
     </section>
   );
 }

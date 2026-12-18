@@ -42,17 +42,22 @@ export default async function MobileAppPage() {
     assFamRes,
     faturasProfRes,
     notifFamRes,
+    metasAutonomiaRes,
+    medRelatosRes,
+    lembretesPushRes,
+    recadosCuidadorRes,
+    estrelasDiariasRes,
+    trilhaDesbloqueioRes,
   ] = await Promise.all([
     supabase
       .from("perfis_usuarios")
-      .select("id, nome_completo, tipo, especialidade, lgpd_aceite_versao, lgpd_aceite_em, criado_em")
+      .select("*")
       .eq("id", user.id)
       .maybeSingle(),
     supabase
       .from("alunos")
-      .select(
-        "id, nome, nome_preferido, data_nascimento, ano_escolar, escola, comunicacao_canal, nivel_suporte_global, medicacao_cuidados, perfil_sensorial, barreiras_conhecidas, status_resumo, condicao_hipotese, forcas_hiperfocos, usa_caa, progresso_metas_atual, via_entrada, responsavel_1, responsavel_2, foto_url, familia_grupo, restricoes_escola, indicacoes_aee, plano_acolhimento_escola, profissional_responsavel_id, codigo_acesso_aluno, modo_senha_aluno, pin_saida_pais, modo_interface_aluno, tema_visual_aluno"
-      )
+      .select("*")
+      .neq("arquivado", true)
       .order("nome", { ascending: true }),
     supabase
       .from("jogos_atribuidos")
@@ -156,13 +161,50 @@ export default async function MobileAppPage() {
       .select("*")
       .order("criado_em", { ascending: false })
       .limit(30),
+    supabase
+      .from("metas_autonomia_aluno")
+      .select("*")
+      .eq("ativa", true)
+      .order("criado_em", { ascending: false }),
+    supabase
+      .from("medicamentos_relatos")
+      .select("*")
+      .order("data_observacao", { ascending: false })
+      .limit(80),
+    supabase
+      .from("familia_lembretes_push")
+      .select("*")
+      .eq("ativo", true)
+      .order("data_evento", { ascending: true }),
+    supabase
+      .from("recados_cuidador_pais")
+      .select("*")
+      .order("criado_em", { ascending: false })
+      .limit(40),
+    supabase
+      .from("aluno_estrelas_diarias")
+      .select("*")
+      .order("data_estrela", { ascending: false })
+      .limit(200),
+    supabase
+      .from("aluno_trilha_desbloqueio")
+      .select("*")
+      .eq("ativo", true)
+      .order("ordem", { ascending: true }),
   ]);
 
+  if (alunosRes.error) console.error("[/mobile] Erro ao listar alunos:", alunosRes.error.message);
+  if (perfilRes.error) console.error("[/mobile] Erro ao carregar perfil:", perfilRes.error.message);
   const perfil = perfilRes.data;
   const metaTipoMob = String(user.user_metadata?.tipo || "").toLowerCase();
   const metaTipoMobSeguro = [
     "pai",
+    "cuidador_ate",
+    "diretor_escola",
+    "coordenador_escola",
+    "professor_aee",
     "professor",
+    "apoio_escolar",
     "profissional",
     "profissional_apoio",
     "terapeuta",
@@ -187,10 +229,12 @@ export default async function MobileAppPage() {
     );
   }
 
-  const initialRole: "pai" | "professor" | "aluno" | "profissional" =
+  const initialRole: "pai" | "professor" | "aluno" | "profissional" | "cuidador" =
     userTipo === "aluno"
       ? "aluno"
-      : userTipo === "professor"
+      : userTipo === "cuidador_ate"
+      ? "cuidador"
+      : ["diretor_escola", "coordenador_escola", "professor_aee", "professor", "apoio_escolar"].includes(userTipo)
       ? "professor"
       : userTipo === "profissional" || userTipo === "profissional_apoio" || userTipo === "terapeuta"
       ? "profissional"
@@ -220,6 +264,7 @@ export default async function MobileAppPage() {
       userName={perfil?.nome_completo || "Usuário Vértice"}
       userTipo={userTipo}
       userEspecialidade={perfil?.especialidade || ""}
+      perfilCompleto={perfil || null}
       initialRole={initialRole}
       isPlanoGratuitoProf={isPlanoGratuitoProf}
       assinaturaFamilia={assFamRes.data || null}
@@ -246,6 +291,12 @@ export default async function MobileAppPage() {
       microlicoesInteracoes={microIntRes.data || []}
       medicamentosAlunos={medAlunosRes.data || []}
       laudosAlunos={laudosRes.data || []}
+      metasAutonomia={metasAutonomiaRes.data || []}
+      medicamentosRelatos={medRelatosRes.data || []}
+      lembretesPush={lembretesPushRes.data || []}
+      recadosCuidador={recadosCuidadorRes.data || []}
+      estrelasDiarias={estrelasDiariasRes.data || []}
+      trilhaDesbloqueio={trilhaDesbloqueioRes.data || []}
     />
   );
 }

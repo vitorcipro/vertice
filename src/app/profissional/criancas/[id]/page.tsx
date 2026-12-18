@@ -151,8 +151,16 @@ export default async function PerfilCriancaPage({
     }))
     .filter((v) => v.profissional !== null);
 
+  const { data: trilhaWebRows } = await supabase
+    .from("aluno_trilha_desbloqueio")
+    .select("*")
+    .eq("aluno_id", id)
+    .eq("ativo", true)
+    .order("ordem", { ascending: true });
+
   return (
     <PerfilCriancaClient
+        trilhaDesbloqueio={trilhaWebRows || []}
       aluno={aluno}
       planoAtual={planoRes.data}
       metas={metasRes.data || []}

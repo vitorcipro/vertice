@@ -4,14 +4,16 @@ import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   FileText,
-  FileUp,
+  Camera,
   ExternalLink,
   ShieldCheck,
-  Sparkles,
-  Loader2,
   Plus,
   X,
   Lock,
+  Eye,
+  Stethoscope,
+  GraduationCap,
+  HeartPulse,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { uploadVerticeDocumento } from "@/lib/vertice-storage";
@@ -36,78 +38,99 @@ export function LaudosMobileCard({
   podeUsarIa = false,
   onNotify,
 }: LaudosMobileCardProps) {
+  void podeUsarIa;
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [laudosLocais, setLaudosLocais] = useState<any[]>(laudos || []);
   const [formAberto, setFormAberto] = useState(false);
   const [arquivo, setArquivo] = useState<File | null>(null);
+  const [tipoDoc, setTipoDoc] = useState<"laudo" | "receita">("laudo");
   const [titulo, setTitulo] = useState("");
   const [medico, setMedico] = useState("");
+  const [dataDocumento, setDataDocumento] = useState(new Date().toISOString().slice(0, 10));
   const [cid, setCid] = useState("");
-  const [compartilharEscolaNovo, setCompartilharEscolaNovo] = useState(false);
+
+  // Controle "Quem vê?" na criação (Família escolhe livremente)
+  const [verEscola, setVerEscola] = useState(false);
+  const [verClinica, setVerClinica] = useState(true);
+  const [verMedico, setVerMedico] = useState(false);
+
   const [enviando, setEnviando] = useState(false);
-  const [extraindoId, setExtraindoId] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [togglingKey, setTogglingKey] = useState<string | null>(null);
 
   const laudosDoAluno = laudosLocais.filter((l) => {
     if (l.aluno_id !== alunoId || l.ativo === false) return false;
     if (mode === "professor") return Boolean(l.compartilhar_escola);
+    if (mode === "profissional") return l.compartilhar_clinica !== false;
     return true;
   });
 
   const podeEnviar = mode === "pai" || mode === "profissional";
 
-  async function handleAlternarEscola(laudo: any) {
+  async function alternarPermissao(
+    laudo: any,
+    campo: "compartilhar_escola" | "compartilhar_clinica" | "compartilhar_medico"
+  ) {
     if (mode !== "pai") return;
-    const novoValor = !laudo.compartilhar_escola;
-    setTogglingId(laudo.id);
+    const atual = campo === "compartilhar_clinica" ? laudo[campo] !== false : Boolean(laudo[campo]);
+    const novoValor = !atual;
+    const key = `${laudo.id}-${campo}`;
+    setTogglingKey(key);
     try {
       const supabase = createVerticeBrowserClient();
       const { error } = await supabase
         .from("laudos_aluno")
-        .update({ compartilhar_escola: novoValor })
+        .update({ [campo]: novoValor })
         .eq("id", laudo.id);
-
       if (error) {
         onNotify?.("Não foi possível atualizar a permissão: " + error.message);
       } else {
         setLaudosLocais((prev) =>
-          prev.map((x) => (x.id === laudo.id ? { ...x, compartilhar_escola: novoValor } : x))
+          prev.map((x) => (x.id === laudo.id ? { ...x, [campo]: novoValor } : x))
         );
+        const nomes: Record<string, string> = {
+          compartilhar_escola: "Escola",
+          compartilhar_clinica: "Psicoterapeuta / Clínica",
+          compartilhar_medico: "Médico (Neuro / Psiquiatra)",
+        };
         onNotify?.(
           novoValor
-            ? "Visualização deste laudo liberada para a Escola."
-            : "Laudo voltou a ficar sigiloso (oculto para a Escola)."
+            ? `Visualização liberada para: ${nomes[campo]}.`
+            : `Documento ocultado para: ${nomes[campo]}.`
         );
         router.refresh();
       }
     } finally {
-      setTogglingId(null);
+      setTogglingKey(null);
     }
   }
 
-  async function handleUploadLaudo(e: React.FormEvent) {
+  async function handleUploadDocumento(e: React.FormEvent) {
     e.preventDefault();
     if (!arquivo || !alunoId) return;
     setEnviando(true);
     try {
       const up = await uploadVerticeDocumento("laudos", alunoId, arquivo);
       if (up.error || !up.secureUrl) {
-        onNotify?.(up.error || "Erro ao subir arquivo do laudo.");
-        setEnviando(false);
+        onNotify?.(up.error || "Erro ao enviar foto/PDF.");
         return;
       }
 
       const supabase = createVerticeBrowserClient();
+      const labelPadrao = tipoDoc === "receita" ? "Receita Médica" : "Laudo";
       const payload: Record<string, any> = {
         aluno_id: alunoId,
-        titulo: titulo.trim() || `Laudo — ${arquivo.name.replace(/\.[^.]+$/, "")}`,
+        tipo_documento: tipoDoc,
+        titulo: titulo.trim() || `${labelPadrao} — ${arquivo.name.replace(/\.[^.]+$/, "")}`,
         medico_emissor: medico.trim() || null,
-        cid_codigo: cid.trim() || null,
+        data_documento: dataDocumento || null,
+        cid_codigo: tipoDoc === "laudo" ? cid.trim() || null : null,
         url_arquivo: up.secureUrl,
         nome_arquivo: arquivo.name,
-        compartilhar_escola: mode === "pai" ? compartilharEscolaNovo : false,
+        compartilhar_escola: mode === "pai" ? verEscola : false,
+        compartilhar_clinica: mode === "pai" ? verClinica : true,
+        compartilhar_medico: mode === "pai" ? verMedico : false,
         ativo: true,
         enviado_por: userId || null,
         enviado_por_papel: mode,
@@ -120,56 +143,37 @@ export function LaudosMobileCard({
         .single();
 
       if (error) {
-        onNotify?.("Erro ao salvar laudo: " + error.message);
-      } else {
-        if (data) setLaudosLocais((prev) => [data, ...prev]);
-        setFormAberto(false);
-        setArquivo(null);
-        setTitulo("");
-        setMedico("");
-        setCid("");
-        setCompartilharEscolaNovo(false);
-        onNotify?.("Laudo anexado com segurança (LGPD Art. 14)!");
-        router.refresh();
+        onNotify?.("Erro ao salvar documento: " + error.message);
+        return;
       }
+
+      if (data) setLaudosLocais((prev) => [data, ...prev]);
+      setArquivo(null);
+      setTitulo("");
+      setMedico("");
+      setCid("");
+      setFormAberto(false);
+      onNotify?.(`${labelPadrao} anexado(a) com suas permissões de visibilidade!`);
+      router.refresh();
     } finally {
       setEnviando(false);
     }
   }
 
-  async function handleExtrairIa(laudo: any) {
-    if (!podeUsarIa || !laudo?.id) return;
-    setExtraindoId(laudo.id);
-    try {
-      const res = await fetch("/api/laudos/extrair", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ laudoId: laudo.id }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        onNotify?.(data?.error || "Não foi possível analisar o laudo com IA agora.");
-      } else {
-        if (data?.laudo) {
-          setLaudosLocais((prev) => prev.map((x) => (x.id === laudo.id ? data.laudo : x)));
-        }
-        onNotify?.("Resumo clínico e recomendações extraídos com IA!");
-        router.refresh();
-      }
-    } finally {
-      setExtraindoId(null);
-    }
-  }
-
   return (
-    <section className="rounded-2xl border border-[#5A94D4]/30 bg-white p-3.5 text-xs shadow-2xs">
+    <section className="rounded-2xl border border-[#5A94D4]/30 bg-white p-4 shadow-2xs text-xs space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <FileText className="h-4 w-4 text-[#1F3F7A]" />
-          <p className="font-extrabold text-[#1F3F7A]">
-            {mode === "professor"
-              ? `Laudos Liberados pela Família (${laudosDoAluno.length})`
-              : `Laudos Médicos (${laudosDoAluno.length})`}
+        <div>
+          <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#1F3F7A]">
+            <FileText className="h-4 w-4 text-[#5A94D4]" />
+            Laudos &amp; Receitas ({laudosDoAluno.length})
+          </h3>
+          <p className="mt-0.5 text-[10.5px] text-slate-500">
+            {mode === "pai"
+              ? "Fotografe ou anexe o PDF e escolha quem pode ver. Médicos podem acessar se desejarem."
+              : mode === "professor"
+              ? "Documentos autorizados pela família (LGPD Art. 14)."
+              : "Laudos e receitas liberados pela família para acompanhamento clínico."}
           </p>
         </div>
 
@@ -177,187 +181,263 @@ export function LaudosMobileCard({
           <button
             type="button"
             onClick={() => setFormAberto((v) => !v)}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#EAF2FB] px-2.5 py-1 text-[10.5px] font-extrabold text-[#1F3F7A] hover:bg-[#5A94D4]/20"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-[#1F3F7A] px-2.5 py-1.5 text-[10.5px] font-extrabold text-white"
           >
-            {formAberto ? <X className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
-            {formAberto ? "Fechar" : "Anexar"}
+            {formAberto ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5 text-[#E9A80B]" />}
+            {formAberto ? "Fechar" : "Foto / PDF"}
           </button>
         )}
       </div>
 
-      {/* Formulário compacto de upload (Família e Profissional/Apoio) */}
       {podeEnviar && formAberto && (
         <form
-          onSubmit={handleUploadLaudo}
-          className="mt-3 space-y-2.5 rounded-xl border border-dashed border-[#5A94D4]/55 bg-[#EAF2FB]/45 p-3"
+          onSubmit={handleUploadDocumento}
+          className="space-y-2.5 rounded-xl border border-[#5A94D4]/35 bg-[#EAF2FB]/45 p-3"
         >
-          <p className="text-[11px] font-extrabold text-[#1F3F7A]">
-            Anexar Laudo de {alunoNome} (Foto ou PDF)
-          </p>
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white p-1 border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setTipoDoc("laudo")}
+              className={`cursor-pointer rounded-lg py-1.5 text-[11px] font-extrabold transition ${
+                tipoDoc === "laudo" ? "bg-[#1F3F7A] text-white" : "text-slate-600"
+              }`}
+            >
+              Laudo / Avaliação
+            </button>
+            <button
+              type="button"
+              onClick={() => setTipoDoc("receita")}
+              className={`cursor-pointer rounded-lg py-1.5 text-[11px] font-extrabold transition ${
+                tipoDoc === "receita" ? "bg-[#1F3F7A] text-white" : "text-slate-600"
+              }`}
+            >
+              Receita Médica
+            </button>
+          </div>
 
           <input
             ref={fileRef}
             type="file"
-            accept="application/pdf,image/*"
+            accept="image/*,application/pdf"
+            capture="environment"
             className="hidden"
             onChange={(e) => setArquivo(e.target.files?.[0] || null)}
           />
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#5A94D4]/40 bg-white py-2 text-[11px] font-extrabold text-[#1F3F7A]"
+            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#5A94D4] bg-white py-3 text-[11px] font-extrabold text-[#1F3F7A] hover:bg-[#EAF2FB]/40"
           >
-            <FileUp className="h-3.5 w-3.5 text-[#5A94D4]" />
-            {arquivo ? arquivo.name : "Escolher Foto ou PDF do Laudo"}
+            <Camera className="h-4 w-4 text-[#5A94D4]" />
+            {arquivo ? `Selecionado: ${arquivo.name}` : "Tirar Foto ou Anexar PDF *"}
           </button>
 
           <input
             value={titulo}
             onChange={(e) => setTitulo(e.target.value)}
-            placeholder="Título (ex.: Laudo Neuropediátrico)"
-            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+            placeholder={
+              tipoDoc === "receita"
+                ? "Ex.: Receita Neuropediatria — Dez/2026"
+                : "Ex.: Laudo Neuropediátrico / Avaliação Neuropsicológica"
+            }
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px]"
           />
 
           <div className="grid grid-cols-2 gap-2">
             <input
               value={medico}
               onChange={(e) => setMedico(e.target.value)}
-              placeholder="Médico / CRM (opc.)"
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+              placeholder="Médico(a) + CRM"
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
             />
             <input
-              value={cid}
-              onChange={(e) => setCid(e.target.value)}
-              placeholder="CID (opc., ex. F90.0)"
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+              type="date"
+              value={dataDocumento}
+              onChange={(e) => setDataDocumento(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
             />
           </div>
 
+          {tipoDoc === "laudo" && (
+            <input
+              value={cid}
+              onChange={(e) => setCid(e.target.value)}
+              placeholder="CID (opcional — ex.: F84.0 / 6A02)"
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+            />
+          )}
+
           {mode === "pai" && (
-            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
-              <span className="text-[10.5px] font-bold text-[#1F3F7A]">
-                Autorizar visualização pela Escola?
-              </span>
-              <input
-                type="checkbox"
-                checked={compartilharEscolaNovo}
-                onChange={(e) => setCompartilharEscolaNovo(e.target.checked)}
-                className="h-4 w-4 accent-[#1F3F7A]"
-              />
-            </label>
+            <div className="rounded-xl border border-[#5A94D4]/30 bg-white p-2.5 space-y-1.5">
+              <p className="flex items-center gap-1 text-[10.5px] font-extrabold uppercase text-[#1F3F7A]">
+                <Eye className="h-3.5 w-3.5 text-[#5A94D4]" />
+                Quem pode ver este documento? (LGPD Art. 14)
+              </p>
+              <label className="flex cursor-pointer items-center justify-between text-[11px] font-semibold text-slate-700">
+                <span className="flex items-center gap-1.5">
+                  <Stethoscope className="h-3.5 w-3.5 text-[#1F3F7A]" />
+                  Psicoterapeuta / Equipe Clínica
+                </span>
+                <input
+                  type="checkbox"
+                  checked={verClinica}
+                  onChange={(e) => setVerClinica(e.target.checked)}
+                  className="h-4 w-4 accent-[#1F3F7A]"
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between text-[11px] font-semibold text-slate-700">
+                <span className="flex items-center gap-1.5">
+                  <GraduationCap className="h-3.5 w-3.5 text-emerald-700" />
+                  Escola (Coordenação / AEE)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={verEscola}
+                  onChange={(e) => setVerEscola(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-700"
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between text-[11px] font-semibold text-slate-700">
+                <span className="flex items-center gap-1.5">
+                  <HeartPulse className="h-3.5 w-3.5 text-rose-600" />
+                  Médico (Neuro / Psiquiatra, se acessar)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={verMedico}
+                  onChange={(e) => setVerMedico(e.target.checked)}
+                  className="h-4 w-4 accent-rose-600"
+                />
+              </label>
+            </div>
           )}
 
           <button
             type="submit"
             disabled={!arquivo || enviando}
-            className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#1F3F7A] py-2 text-[11px] font-extrabold text-white disabled:opacity-50"
+            className="w-full cursor-pointer rounded-xl bg-[#1F3F7A] py-2 text-[11px] font-extrabold text-white disabled:opacity-50"
           >
-            {enviando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            {enviando ? "Enviando com criptografia..." : "Salvar Laudo"}
+            {enviando ? "Enviando arquivo..." : "Salvar Documento"}
           </button>
         </form>
       )}
 
-      {/* Lista de Laudos */}
-      <div className="mt-2.5 space-y-2">
-        {laudosDoAluno.length === 0 ? (
-          <p className="rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-500">
-            {mode === "professor"
-              ? "Nenhum laudo liberado pela família para a escola. Pela Nota Técnica MEC nº 04/2014, o AEE e as adaptações pedagógicas independem de laudo clínico."
-              : "Nenhum laudo anexado ainda."}
-          </p>
-        ) : (
-          laudosDoAluno.map((l) => (
-            <div
-              key={l.id}
-              className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/75 p-2.5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-extrabold text-[#1F3F7A]">
-                    {l.titulo || l.nome_arquivo || "Laudo Médico"}
-                  </p>
-                  <p className="mt-0.5 text-[10px] text-slate-500">
-                    {l.medico_emissor ? `${l.medico_emissor} • ` : ""}
-                    {l.cid_codigo ? `CID: ${l.cid_codigo} • ` : ""}
-                    {l.criado_em ? new Date(l.criado_em).toLocaleDateString("pt-BR") : ""}
-                  </p>
+      {laudosDoAluno.length === 0 ? (
+        <p className="rounded-xl bg-slate-50 p-3 text-center text-[11px] text-slate-500">
+          {mode === "professor"
+            ? "Nenhum laudo liberado pela família para a escola. Pela Nota Técnica MEC nº 04/2014, o AEE e as adaptações pedagógicas independem de laudo."
+            : `Nenhum laudo ou receita anexado ainda para ${alunoNome}.`}
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {laudosDoAluno.map((l) => {
+            const ehReceita = l.tipo_documento === "receita";
+            const cliAtivo = l.compartilhar_clinica !== false;
+            const escAtivo = Boolean(l.compartilhar_escola);
+            const medAtivo = Boolean(l.compartilhar_medico);
+            return (
+              <div
+                key={l.id}
+                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase ${
+                          ehReceita
+                            ? "bg-amber-100 text-amber-900"
+                            : "bg-[#EAF2FB] text-[#1F3F7A]"
+                        }`}
+                      >
+                        {ehReceita ? "Receita" : "Laudo"}
+                      </span>
+                      {l.data_documento && (
+                        <span className="text-[10px] font-bold text-slate-500">
+                          {new Date(l.data_documento + "T12:00:00").toLocaleDateString("pt-BR")}
+                        </span>
+                      )}
+                      {l.cid_codigo && (
+                        <span className="rounded-md bg-white px-1.5 py-0.5 text-[9.5px] font-bold text-slate-600 border border-slate-200">
+                          CID: {l.cid_codigo}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 font-extrabold text-[#1F3F7A]">{l.titulo}</p>
+                    {l.medico_emissor && (
+                      <p className="text-[10.5px] text-slate-600">Emissor: {l.medico_emissor}</p>
+                    )}
+                  </div>
+
+                  {l.url_arquivo && (
+                    <a
+                      href={l.url_arquivo}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[10.5px] font-extrabold text-[#1F3F7A] border border-slate-200 hover:bg-[#EAF2FB]"
+                    >
+                      Abrir <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                 </div>
 
-                {l.url_arquivo && (
-                  <a
-                    href={l.url_arquivo}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1F3F7A] px-2.5 py-1 text-[10px] font-extrabold text-white"
-                  >
-                    Abrir <ExternalLink className="h-3 w-3" />
-                  </a>
+                {mode === "pai" && (
+                  <div className="border-t border-slate-200/80 pt-2">
+                    <p className="mb-1.5 flex items-center gap-1 text-[10px] font-extrabold uppercase text-slate-500">
+                      <Lock className="h-3 w-3" /> Quem vê este documento? (toque para liberar/ocultar)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        disabled={togglingKey === `${l.id}-compartilhar_clinica`}
+                        onClick={() => alternarPermissao(l, "compartilhar_clinica")}
+                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-extrabold transition ${
+                          cliAtivo
+                            ? "bg-[#1F3F7A] text-white"
+                            : "border border-slate-300 bg-white text-slate-500"
+                        }`}
+                      >
+                        {cliAtivo ? "✓ Clínica/Terapeuta" : "Oculto Clínica"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={togglingKey === `${l.id}-compartilhar_escola`}
+                        onClick={() => alternarPermissao(l, "compartilhar_escola")}
+                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-extrabold transition ${
+                          escAtivo
+                            ? "bg-emerald-700 text-white"
+                            : "border border-slate-300 bg-white text-slate-500"
+                        }`}
+                      >
+                        {escAtivo ? "✓ Escola" : "Oculto Escola"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={togglingKey === `${l.id}-compartilhar_medico`}
+                        onClick={() => alternarPermissao(l, "compartilhar_medico")}
+                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-extrabold transition ${
+                          medAtivo
+                            ? "bg-rose-700 text-white"
+                            : "border border-slate-300 bg-white text-slate-500"
+                        }`}
+                      >
+                        {medAtivo ? "✓ Médico" : "Oculto Médico"}
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
+            );
+          })}
+        </div>
+      )}
 
-              {l.resumo_ia && (
-                <p className="rounded-lg bg-white p-2 text-[10.5px] leading-relaxed text-slate-700 border border-slate-200/70">
-                  {l.resumo_ia}
-                </p>
-              )}
-
-              {/* Chavinha LGPD Art. 14 EXCLUSIVA para os Pais autorizarem ou revogarem a Escola */}
-              {mode === "pai" && (
-                <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2">
-                  <span className="flex items-center gap-1 text-[10px] font-bold text-[#1F3F7A]">
-                    {l.compartilhar_escola ? (
-                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                    ) : (
-                      <Lock className="h-3.5 w-3.5 text-slate-400" />
-                    )}
-                    {l.compartilhar_escola
-                      ? "Visível para a Escola (autorizado)"
-                      : "Sigiloso (oculto para a Escola)"}
-                  </span>
-
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(l.compartilhar_escola)}
-                    disabled={togglingId === l.id}
-                    onClick={() => handleAlternarEscola(l)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
-                      l.compartilhar_escola ? "bg-emerald-600" : "bg-slate-300"
-                    }`}
-                    title="Autorizar ou ocultar visualização deste laudo pela Escola"
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                        l.compartilhar_escola ? "translate-x-4.5" : "translate-x-0.5"
-                      }`}
-                    />
-                  </button>
-                </div>
-              )}
-
-              {/* Botão Ler com IA EXCLUSIVO para Profissional Coordenador (NUNCA no Plano Gratuito!) */}
-              {mode === "profissional" && podeUsarIa && !l.resumo_ia && (
-                <div className="flex justify-end border-t border-slate-200/70 pt-1.5">
-                  <button
-                    type="button"
-                    disabled={extraindoId === l.id}
-                    onClick={() => handleExtrairIa(l)}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[10px] font-extrabold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
-                  >
-                    {extraindoId === l.id ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Sparkles className="h-3 w-3" />
-                    )}
-                    {extraindoId === l.id ? "Analisando..." : "Extrair Resumo com IA"}
-                  </button>
-                </div>
-              )}
-            </div>
-          ))
-        )}
-      </div>
+      {mode === "pai" && (
+        <p className="flex items-center gap-1 text-[10px] text-slate-500">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          Somente pai, mãe ou responsável legal decide quem visualiza cada laudo ou receita.
+        </p>
+      )}
     </section>
   );
 }

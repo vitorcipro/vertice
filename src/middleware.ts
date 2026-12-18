@@ -11,6 +11,20 @@ const PUBLIC_PATHS = [
   "/anamnese",
 ];
 
+const SCHOOL_ROLES = [
+  "diretor_escola",
+  "coordenador_escola",
+  "professor_aee",
+  "professor",
+  "apoio_escolar",
+];
+
+const CLINICAL_ROLES = [
+  "profissional",
+  "profissional_apoio",
+  "terapeuta",
+];
+
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_PATHS.includes(pathname)) return true;
   if (
@@ -40,6 +54,14 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
+  // Evita sobrecarga de auth/DB em prefetches automáticos de router do Next.js
+  if (
+    request.headers.get("next-router-prefetch") === "1" ||
+    request.headers.get("purpose") === "prefetch"
+  ) {
+    return response;
+  }
+
   const supabase = createServerClient(supabaseUrl, supabaseKey, {
     cookies: {
       getAll() {
@@ -57,11 +79,10 @@ export async function middleware(request: NextRequest) {
     },
   });
 
+  // Usa getUser() (recomendação oficial @supabase/ssr) para evitar sessão stale e warnings
   const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
-  const user = session?.user;
+    data: { user },
+  } = await supabase.auth.getUser();
 
   if (!user) {
     const loginUrl = request.nextUrl.clone();
@@ -73,9 +94,7 @@ export async function middleware(request: NextRequest) {
   const isAdminMeta = user.user_metadata?.admin_saas === true;
 
   if (pathname.startsWith("/admin")) {
-    if (isAdminMeta) {
-      return response;
-    }
+    if (isAdminMeta) return response;
     const { data: admRpc } = await supabase.rpc("vertice_meu_perfil_admin");
     if (!admRpc) {
       const olaUrl = request.nextUrl.clone();
@@ -102,8 +121,8 @@ export async function middleware(request: NextRequest) {
 
   if (
     pathname.startsWith("/profissional") ||
-    pathname.startsWith("/aluno") ||
     pathname.startsWith("/escola") ||
+    pathname.startsWith("/aluno") ||
     pathname.startsWith("/familia")
   ) {
     let tipo = (user.user_metadata?.tipo as string | undefined) || "";
@@ -117,25 +136,24 @@ export async function middleware(request: NextRequest) {
     }
 
     const isMaster = tipo === "master" || tipo === "adm";
-    const isProfissionalWeb =
-      isMaster ||
-      tipo === "profissional" ||
-      tipo === "profissional_apoio" ||
-      tipo === "terapeuta";
+    const isSchool = isMaster || SCHOOL_ROLES.includes(tipo);
+    const isClinical = isMaster || CLINICAL_ROLES.includes(tipo);
 
-    if (pathname.startsWith("/profissional") && !isProfissionalWeb) {
-      const mobileUrl = request.nextUrl.clone();
-      mobileUrl.pathname = "/mobile";
-      mobileUrl.search = "";
-      return NextResponse.redirect(mobileUrl);
+    if (pathname.startsWith("/escola") && !isSchool) {
+      const dest = request.nextUrl.clone();
+      dest.pathname = isClinical ? "/profissional/dashboard" : "/mobile";
+      dest.search = "";
+      return NextResponse.redirect(dest);
     }
 
-    if (
-      !isMaster &&
-      (pathname.startsWith("/aluno") ||
-        pathname.startsWith("/escola") ||
-        pathname.startsWith("/familia"))
-    ) {
+    if (pathname.startsWith("/profissional") && !isClinical) {
+      const dest = request.nextUrl.clone();
+      dest.pathname = isSchool ? "/escola/dashboard" : "/mobile";
+      dest.search = "";
+      return NextResponse.redirect(dest);
+    }
+
+    if (!isMaster && (pathname.startsWith("/aluno") || pathname.startsWith("/familia"))) {
       const mobileUrl = request.nextUrl.clone();
       mobileUrl.pathname = "/mobile";
       mobileUrl.search = "";

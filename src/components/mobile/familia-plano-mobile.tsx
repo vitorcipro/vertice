@@ -212,7 +212,7 @@ export function FamiliaPlanoMobile({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[#1F3F7A]">
             <Users className="h-4 w-4 text-[#5A94D4]" />
-            <h3 className="text-sm font-extrabold">Núcleo Familiar (Pai, Mãe &amp; Cuidadores)</h3>
+            <h3 className="text-sm font-extrabold">Núcleo Familiar (Pai, Mãe &amp; Responsáveis)</h3>
           </div>
           <span className="rounded-full bg-[#EAF2FB] px-2 py-0.5 text-[10px] font-extrabold text-[#1F3F7A]">
             {Math.max(1, responsaveis.length)} / 3
@@ -220,7 +220,7 @@ export function FamiliaPlanoMobile({
         </div>
 
         <p className="text-[11px] leading-relaxed text-slate-600">
-          Compartilhe o acesso das mesmas crianças com o pai, mãe ou cuidador usando e-mails separados —{" "}
+          Compartilhe o acesso das mesmas crianças entre pai, mãe e responsável legal (até 3 responsáveis, ideal para pais separados) usando e-mails separados —{" "}
           <strong>até 3 responsáveis inclusos na mesma assinatura sem custo extra</strong>.
         </p>
 
@@ -261,7 +261,8 @@ export function FamiliaPlanoMobile({
                 <option value="Pai">Pai</option>
                 <option value="Mãe">Mãe</option>
                 <option value="Avô / Avó">Avô / Avó</option>
-                <option value="Cuidador(a)">Cuidador(a)</option>
+                <option value="Responsável Legal">Responsável Legal</option>
+                <option value="Cuidador / ATE (Apoio)">Cuidador / ATE (somente rotina e recados)</option>
               </select>
             </div>
             <button

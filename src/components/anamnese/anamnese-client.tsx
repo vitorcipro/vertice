@@ -657,70 +657,39 @@ export function AnamneseClient({
               {modo === "pais" && (
                 <form id="form-anamnese-ativo" onSubmit={handleEnviarPais} className="space-y-3">
                   {/* 1. Localização e contato (ou identificação completa se acesso direto) */}
-                  <section className="space-y-2 rounded-2xl border border-[#5A94D4]/25 bg-white p-3.5 shadow-2xs">
-                    <p className="font-extrabold text-[#1F3F7A]">
-                      {fluxoFamilia ? "1. Onde vocês estão? (para indicar profissionais)" : "1. Identificação rápida"}
-                    </p>
-                    {!fluxoFamilia && (
-                      <>
-                        <input
-                          required
-                          value={pais.nome_crianca}
-                          onChange={(e) => setPais({ ...pais, nome_crianca: e.target.value })}
-                          placeholder="Nome preferido da criança *"
-                          className="w-full rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
-                        />
-                        <div className="grid grid-cols-2 gap-2">
-                          <input
-                            type="number"
-                            min={2}
-                            max={21}
-                            value={pais.idade}
-                            onChange={(e) => setPais({ ...pais, idade: e.target.value })}
-                            placeholder="Idade"
-                            className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
-                          />
-                          <input
-                            value={pais.ano_escolar}
-                            onChange={(e) => setPais({ ...pais, ano_escolar: e.target.value })}
-                            placeholder="Ano escolar"
-                            className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
-                          />
-                        </div>
-                      </>
-                    )}
-                    <div className="grid grid-cols-2 gap-2">
+                  {/* Onboarding: papel ativo da família */}
+                  <div className="rounded-2xl border border-[#5A94D4]/35 bg-[#EAF2FB]/65 p-3 text-[11px] leading-relaxed text-[#1F3F7A]">
+                    <strong>Papel da Família:</strong> pai, mãe e responsáveis mantêm os dados em dia, acompanham metas de autonomia e em família e compartilham retornos com a Escola e a Psicoterapeuta.
+                  </div>
+                  {!fluxoFamilia && (
+                    <section className="space-y-2 rounded-2xl border border-[#5A94D4]/25 bg-white p-3.5 shadow-2xs">
+                      <p className="font-extrabold text-[#1F3F7A]">1. Identificação rápida</p>
                       <input
-                        value={pais.cidade}
-                        onChange={(e) => setPais({ ...pais, cidade: e.target.value })}
-                        placeholder="Cidade (ex.: Jundiaí)"
-                        className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
+                        required
+                        value={pais.nome_crianca}
+                        onChange={(e) => setPais({ ...pais, nome_crianca: e.target.value })}
+                        placeholder="Nome preferido da criança *"
+                        className="w-full rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
                       />
-                      <input
-                        value={pais.bairro}
-                        onChange={(e) => setPais({ ...pais, bairro: e.target.value })}
-                        placeholder="Bairro (opcional)"
-                        className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
-                      />
-                    </div>
-                    {!usuarioId && (
                       <div className="grid grid-cols-2 gap-2">
                         <input
-                          type="email"
-                          value={pais.email_contato}
-                          onChange={(e) => setPais({ ...pais, email_contato: e.target.value })}
-                          placeholder="E-mail (opcional)"
+                          type="number"
+                          min={2}
+                          max={21}
+                          value={pais.idade}
+                          onChange={(e) => setPais({ ...pais, idade: e.target.value })}
+                          placeholder="Idade"
                           className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
                         />
                         <input
-                          value={pais.telefone_contato}
-                          onChange={(e) => setPais({ ...pais, telefone_contato: e.target.value })}
-                          placeholder="WhatsApp (opcional)"
+                          value={pais.ano_escolar}
+                          onChange={(e) => setPais({ ...pais, ano_escolar: e.target.value })}
+                          placeholder="Ano escolar"
                           className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
                         />
                       </div>
-                    )}
-                  </section>
+                    </section>
+                  )}
 
                   {/* 2. Motivo principal */}
                   <section className="space-y-2 rounded-2xl border border-[#5A94D4]/25 bg-white p-3.5 shadow-2xs">
@@ -891,7 +860,48 @@ export function AnamneseClient({
                       />
                     </div>
                   </section>
-                </form>
+                
+                  {/* Localização (Cidade e Bairro) — movida para o final */}
+                  <section className="space-y-2 rounded-2xl border border-[#5A94D4]/25 bg-white p-3.5 shadow-2xs">
+                    <p className="font-extrabold text-[#1F3F7A]">
+                      Localização (Cidade e Bairro)
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Ajuda a indicar especialistas e escolas parceiras próximas a vocês.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        value={pais.cidade}
+                        onChange={(e) => setPais({ ...pais, cidade: e.target.value })}
+                        placeholder="Cidade (ex.: Jundiaí)"
+                        className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
+                      />
+                      <input
+                        value={pais.bairro}
+                        onChange={(e) => setPais({ ...pais, bairro: e.target.value })}
+                        placeholder="Bairro"
+                        className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
+                      />
+                    </div>
+                    {!usuarioId && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="email"
+                          value={pais.email_contato}
+                          onChange={(e) => setPais({ ...pais, email_contato: e.target.value })}
+                          placeholder="E-mail (opcional)"
+                          className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
+                        />
+                        <input
+                          value={pais.telefone_contato}
+                          onChange={(e) => setPais({ ...pais, telefone_contato: e.target.value })}
+                          placeholder="WhatsApp (opcional)"
+                          className="rounded-xl border border-[#5A94D4]/30 bg-[#EAF2FB]/30 px-3 py-2"
+                        />
+                      </div>
+                    )}
+                  </section>
+</form>
               )}
 
               {/* ==============================================================

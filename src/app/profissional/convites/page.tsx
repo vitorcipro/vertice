@@ -24,7 +24,8 @@ export default async function PaginaConvitesProfissional() {
     supabase
       .from("alunos")
       .select("id, nome, profissional_responsavel_id")
-      .order("nome", { ascending: true }),
+      .eq("arquivado", false)
+        .order("nome", { ascending: true }),
     supabase
       .from("codigos_convite")
       .select("id, codigo, aluno_id, papel_destino, observacao, usado_em, expira_em, alunos(nome)")

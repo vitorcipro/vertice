@@ -34,7 +34,7 @@ const CATEGORIAS_CAA: Array<{ id: string; label: string; itens: Pictograma[] }> 
       { id: "calmo", emoji: "😌", label: "Calmo", fala: "Estou tranquilo e calmo", corBg: "bg-emerald-50 border-emerald-300" },
       { id: "cansado", emoji: "😴", label: "Cansado", fala: "Estou cansado", corBg: "bg-purple-50 border-purple-300" },
       { id: "triste", emoji: "😢", label: "Triste", fala: "Estou triste e quero um abraço", corBg: "bg-sky-50 border-sky-300" },
-      { id: "bravo", emoji: "😠", label: "Irritado", fala: "Estou irritado e preciso me acalmar", corBg: "bg-orange-50 border-orange-300" },
+      { id: "bravo", emoji: "😠", label: "Zangado", fala: "Estou zangado e preciso me acalmar", corBg: "bg-orange-50 border-orange-300" },
       { id: "dor", emoji: "🤕", label: "Dor", fala: "Estou sentindo dor ou incômodo", corBg: "bg-rose-50 border-rose-300" },
     ],
   },
@@ -64,13 +64,34 @@ const CATEGORIAS_CAA: Array<{ id: string; label: string; itens: Pictograma[] }> 
   },
 ];
 
+function estaNoHorarioEscolar(inicio?: string | null, fim?: string | null): boolean {
+  const agora = new Date();
+  const dow = agora.getDay();
+  if (dow === 0 || dow === 6) return false;
+  const toMin = (hhmm: string, def: number) => {
+    const p = String(hhmm || "").split(":");
+    if (p.length < 2) return def;
+    const h = Number(p[0]);
+    const m = Number(p[1]);
+    return Number.isNaN(h) || Number.isNaN(m) ? def : h * 60 + m;
+  };
+  const ini = toMin(inicio || "07:30", 7 * 60 + 30);
+  const end = toMin(fim || "12:00", 12 * 60);
+  const now = agora.getHours() * 60 + agora.getMinutes();
+  return now >= ini && now <= end;
+}
+
 export function PranchaCaa({
   alunoId,
   alunoNome,
+  horarioEscolarInicio = "07:30",
+  horarioEscolarFim = "12:00",
   onAvisoRegistrado,
 }: {
   alunoId: string;
   alunoNome: string;
+  horarioEscolarInicio?: string;
+  horarioEscolarFim?: string;
   onAvisoRegistrado?: (msg: string) => void;
 }) {
   const [catAtiva, setCatAtiva] = useState("necessidades");
@@ -92,140 +113,135 @@ export function PranchaCaa({
     falarTextoPtBr(texto);
   }
 
-  async function registrarPedidoAdulto() {
-    if (frase.length === 0 || !alunoId || enviando) return;
+  /**
+   * Regra de roteamento automático (Item 23):
+   * - Sem botões extras para a criança escolher destinatário.
+   * - Sempre avisa a Família.
+   * - Somente durante o horário escolar, também avisa o Professor.
+   * - NUNCA envia alerta para o Terapeuta.
+   */
+  async function enviarAvisoAutomatico() {
+    if (frase.length === 0 || !alunoId) return;
     setEnviando(true);
-    const texto = frase.map((f) => `${f.emoji} ${f.label}`).join(" + ");
-    const falaCompleta = frase.map((f) => f.fala).join(". ");
-    falarTextoPtBr(falaCompleta);
-
     try {
+      const resumo = frase.map((f) => `${f.emoji} ${f.label}`).join(" • ");
+      const textoFala = frase.map((f) => f.fala).join(". ");
+      const noHorarioEscola = estaNoHorarioEscolar(horarioEscolarInicio, horarioEscolarFim);
+
       const supabase = createVerticeBrowserClient();
-      const temAlertaSensorial = frase.some((f) =>
-        ["pausa", "barulho", "luz", "dor", "bravo", "triste"].includes(f.id)
-      );
-      await supabase.from("registros_evolucao").insert({
+
+      // 1. Sempre notifica a Família
+      await supabase.from("notificacoes_familia").insert({
         aluno_id: alunoId,
-        autor_nome: `${alunoNome} (Prancha CAA)`,
-        origem: "aluno",
-        descricao: `[Pedido CAA] ${texto} — "${falaCompleta}"`,
-        sentimento: temAlertaSensorial ? "alerta" : "positivo",
-        nivel_risco: temAlertaSensorial ? "amarelo" : "verde",
+        tipo: "caa",
+        titulo: `Prancha CAA — ${alunoNome} enviou um pedido`,
+        mensagem: `${resumo} — "${textoFala}"`,
+        lida: false,
       });
-      await supabase.from("timeline_registros").insert({
-        aluno_id: alunoId,
-        ator_nome: alunoNome,
-        ambiente: "aluno",
-        tipo_evento: "pedido_caa",
-        descricao: `[Prancha CAA] ${falaCompleta}`,
-      });
-      await supabase.rpc("registrar_alerta_caa", {
-        p_aluno_id: alunoId,
-        p_aluno_nome: alunoNome,
-        p_resumo_pictogramas: texto,
-        p_fala_completa: falaCompleta,
-      });
-      await supabase.rpc("vertice_registrar_notificacao_familia", {
-        p_aluno_id: alunoId,
-        p_tipo: temAlertaSensorial ? "caa_urgente" : "caa_pedido",
-        p_titulo: temAlertaSensorial
-          ? `Prancha CAA — ${alunoNome} precisa de atenção`
-          : `Prancha CAA — ${alunoNome} enviou um pedido`,
-        p_mensagem: `${texto} — "${falaCompleta}"`,
-      });
+
+      // 2. Somente no horário escolar: avisa também o Professor (nunca o Terapeuta!)
+      if (noHorarioEscola) {
+        await supabase.from("registros_evolucao").insert({
+          aluno_id: alunoId,
+          autor_nome: alunoNome,
+          origem: "escola",
+          descricao: `[CAA • Horário Escolar] ${resumo} — "${textoFala}"`,
+          sentimento: "atencao",
+        });
+      }
+
+      falarTextoPtBr("Prontinho! Seu aviso já foi enviado.");
       setEnviadoOk(true);
-      onAvisoRegistrado?.(`Pedido enviado: ${texto}`);
-    } catch {
-      onAvisoRegistrado?.("Falado em voz alta!");
+      onAvisoRegistrado?.(
+        noHorarioEscola
+          ? "Aviso CAA enviado para a Família e para o Professor (horário escolar)."
+          : "Aviso CAA enviado para a Família."
+      );
     } finally {
       setEnviando(false);
     }
   }
 
   return (
-    <div className="space-y-3">
-      {/* Barra de frase montada */}
-      <section className="rounded-2xl border-2 border-[#5A94D4]/45 bg-white p-3 shadow-2xs">
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-[10px] font-extrabold uppercase tracking-wide text-[#5A94D4]">
-            Minha Fala (Toque nos cartões)
-          </span>
-          {frase.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setFrase([]);
-                setEnviadoOk(false);
-              }}
-              className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-[#1F3F7A]/70 hover:text-[#1F3F7A]"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Limpar
-            </button>
-          )}
+    <section className="rounded-2xl border border-[#5A94D4]/35 bg-white p-4 shadow-2xs space-y-3 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-extrabold text-[#1F3F7A]">Prancha de Comunicação (CAA)</h3>
+          <p className="text-[10.5px] text-slate-500">Toque nas figuras para falar e avisar</p>
         </div>
-
-        <div className="flex min-h-[46px] flex-wrap items-center gap-1.5 rounded-xl bg-[#EAF2FB]/60 p-2">
-          {frase.length === 0 ? (
-            <span className="text-[11px] font-semibold text-[#1F3F7A]/55">
-              Toque em qualquer figura abaixo para falar em voz alta...
-            </span>
-          ) : (
-            frase.map((item, idx) => (
-              <span
-                key={`${item.id}-${idx}`}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#5A94D4]/30 bg-white px-2.5 py-1 text-xs font-extrabold text-[#1F3F7A] shadow-2xs"
-              >
-                <span className="text-base">{item.emoji}</span>
-                {item.label}
-              </span>
-            ))
-          )}
-        </div>
-
         {frase.length > 0 && (
-          <div className="mt-2.5 flex gap-2">
-            <button
-              type="button"
-              onClick={falarFraseCompleta}
-              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#5A94D4]/40 bg-[#EAF2FB] py-2 text-[11px] font-extrabold text-[#1F3F7A]"
-            >
-              <Volume2 className="h-4 w-4 text-[#5A94D4]" />
-              Falar Tudo
-            </button>
-            <button
-              type="button"
-              disabled={enviando}
-              onClick={registrarPedidoAdulto}
-              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#1F3F7A] py-2 text-[11px] font-extrabold text-white disabled:opacity-60"
-            >
-              {enviadoOk ? (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5 text-[#E9A80B]" />
-                  Avisado!
-                </>
-              ) : (
-                <>
-                  <Send className="h-3.5 w-3.5" />
-                  {enviando ? "Avisando..." : "Avisar Adulto"}
-                </>
-              )}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setFrase([]);
+              setEnviadoOk(false);
+            }}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10.5px] font-bold text-slate-600"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Limpar
+          </button>
         )}
-      </section>
+      </div>
 
-      {/* Seletor de Categorias CAA */}
-      <div className="grid grid-cols-2 gap-1.5">
+      {/* Barra da frase montada */}
+      <div className="rounded-2xl border-2 border-[#EAF2FB] bg-[#EAF2FB]/45 p-3 space-y-2.5">
+        {frase.length === 0 ? (
+          <p className="text-center text-[11px] font-semibold text-slate-500 py-1">
+            Toque nas figuras abaixo para montar seu pedido
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-1.5">
+              {frase.map((item, idx) => (
+                <span
+                  key={`${item.id}-${idx}`}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#5A94D4]/30 bg-white px-2.5 py-1.5 text-xs font-extrabold text-[#1F3F7A]"
+                >
+                  <span className="text-base">{item.emoji}</span>
+                  {item.label}
+                </span>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={falarFraseCompleta}
+                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#5A94D4] bg-white py-2.5 text-xs font-extrabold text-[#1F3F7A]"
+              >
+                <Volume2 className="h-4 w-4" /> Falar alto
+              </button>
+              <button
+                type="button"
+                disabled={enviando}
+                onClick={enviarAvisoAutomatico}
+                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#1F3F7A] py-2.5 text-xs font-extrabold text-white disabled:opacity-50"
+              >
+                <Send className="h-4 w-4 text-[#E9A80B]" />
+                {enviando ? "Enviando..." : "Avisar"}
+              </button>
+            </div>
+          </>
+        )}
+
+        {enviadoOk && (
+          <p className="flex items-center justify-center gap-1 text-[11px] font-extrabold text-emerald-700">
+            <CheckCircle2 className="h-4 w-4" /> Aviso enviado!
+          </p>
+        )}
+      </div>
+
+      {/* Categorias */}
+      <div className="flex gap-1.5 overflow-x-auto pb-1">
         {CATEGORIAS_CAA.map((cat) => (
           <button
             key={cat.id}
             type="button"
             onClick={() => setCatAtiva(cat.id)}
-            className={`cursor-pointer rounded-xl py-2 text-[11px] font-extrabold transition ${
+            className={`shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-[11px] font-extrabold transition ${
               catAtiva === cat.id
-                ? "bg-[#1F3F7A] text-white shadow-2xs"
-                : "border border-[#5A94D4]/25 bg-white text-[#1F3F7A] hover:bg-[#EAF2FB]"
+                ? "bg-[#1F3F7A] text-white"
+                : "border border-slate-200 bg-slate-50 text-slate-600"
             }`}
           >
             {cat.label}
@@ -233,20 +249,20 @@ export function PranchaCaa({
         ))}
       </div>
 
-      {/* Grade de Pictogramas Grandes */}
-      <div className="grid grid-cols-2 gap-2.5">
-        {categoria.itens.map((pic) => (
+      {/* Grade de Pictogramas */}
+      <div className="grid grid-cols-3 gap-2">
+        {categoria.itens.map((p) => (
           <button
-            key={pic.id}
+            key={p.id}
             type="button"
-            onClick={() => tocarPictograma(pic)}
-            className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 p-4 text-center shadow-2xs transition active:scale-95 ${pic.corBg}`}
+            onClick={() => tocarPictograma(p)}
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 px-2 py-3 text-center transition active:scale-95 ${p.corBg}`}
           >
-            <span className="text-4xl leading-none">{pic.emoji}</span>
-            <span className="text-xs font-extrabold text-[#1F3F7A]">{pic.label}</span>
+            <span className="text-3xl leading-none">{p.emoji}</span>
+            <span className="mt-1.5 text-[11px] font-extrabold text-[#1F3F7A]">{p.label}</span>
           </button>
         ))}
       </div>
-    </div>
+    </section>
   );
 }

@@ -1,18 +1,19 @@
 "use client";
+import { TerapeutaTrilhaCard } from "@/components/mobile/terapeuta-trilha-card";
 
 import { useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Eye,
+  Stethoscope,
   Lock,
+  CheckCircle2,
+  Plus,
   FileUp,
   FileText,
   MessageSquarePlus,
-  CheckCircle2,
-  Stethoscope,
-  Eye,
-  Plus,
   Sparkles,
   ShieldAlert,
   GraduationCap,
@@ -26,9 +27,11 @@ import { AnexoMidiaRelato } from "@/components/mobile/anexo-midia-relato";
 import { uploadVerticeDocumento } from "@/lib/vertice-storage";
 import { MedicamentosReceitaCard } from "@/components/profissional/medicamentos-receita-card";
 import { LaudosMedicosCard } from "@/components/profissional/laudos-medicos-card";
+import { RelatorioSubsidiosEscolaModal } from "@/components/profissional/relatorio-subsidios-escola-modal";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface ApoioProps {
+  trilhaDesbloqueio?: any[];
   userId: string;
   userName: string;
   userEspecialidade: string;
@@ -60,6 +63,7 @@ function calcularIdade(dataNasc?: string | null): string {
 }
 
 export function ApoioCriancaClient({
+  trilhaDesbloqueio = [],
   userId,
   userName,
   userEspecialidade,
@@ -78,15 +82,20 @@ export function ApoioCriancaClient({
   laudosIniciais = [],
   perfilAtual = null,
 }: ApoioProps) {
+  void responsavelNome;
+  void responsavelEspecialidade;
+
   const router = useRouter();
   const pdfRef = useRef<HTMLInputElement>(null);
 
-  const [aba, setAba] = useState<"ficha" | "pareceres" | "relatos" | "indicar">("ficha");
+  // Abas unificadas: 1) Ficha & Escola | 2) Relatos, Pareceres & Atas (com Barreiras/Hiperfocos) | 3) Indicar Jogos
+  const [aba, setAba] = useState<"ficha" | "relatos_pareceres" | "indicar">("ficha");
   const [relatorios, setRelatorios] = useState<any[]>(relatoriosIniciais);
   const [registros, setRegistros] = useState<any[]>(registrosIniciais);
   const [indicacoes, setIndicacoes] = useState<any[]>(indicacoesIniciais);
+  const [modalSubsidioAberto, setModalSubsidioAberto] = useState(false);
 
-  // Barreiras e Hiperfocos
+  // Barreiras e Hiperfocos (agora na aba unificada Relatos, Pareceres & Atas)
   const [barreiras, setBarreiras] = useState<string[]>(
     Array.isArray(aluno.barreiras_conhecidas) ? aluno.barreiras_conhecidas : []
   );
@@ -113,7 +122,7 @@ export function ApoioCriancaClient({
   const [relatoAudioUrl, setRelatoAudioUrl] = useState<string | null>(null);
   const [salvandoRelato, setSalvandoRelato] = useState(false);
 
-  // Indicar Jogos / Atividades (sem estipular como meta!)
+  // Indicar Jogos / Atividades
   const [tipoIndicacao, setTipoIndicacao] = useState<"jogo" | "atividade" | "estrategia">("jogo");
   const [itemSelecionadoId, setItemSelecionadoId] = useState("");
   const [tituloIndicacao, setTituloIndicacao] = useState("");
@@ -164,8 +173,8 @@ export function ApoioCriancaClient({
         else setNovoHiperfoco("");
         avisar(
           tipo === "barreira"
-            ? "Nova barreira adicionada ao perfil da criança!"
-            : "Novo hiperfoco/interesse adicionado!"
+            ? "Nova barreira registrada no acompanhamento!"
+            : "Novo interesse/hiperfoco registrado!"
         );
         router.refresh();
       }
@@ -204,7 +213,7 @@ export function ApoioCriancaClient({
           aluno_id: aluno.id,
           especialista_id: null,
           especialista_nome: userName,
-          especialidade: userEspecialidade || "Profissional de Apoio",
+          especialidade: userEspecialidade || "Especialista Clínico",
           titulo: tituloCompleto,
           resumo_clinico: conteudoParecer.trim(),
           orientacoes_sessao: orientacoesParecer.trim() || null,
@@ -223,10 +232,10 @@ export function ApoioCriancaClient({
         await supabase.from("timeline_registros").insert({
           aluno_id: aluno.id,
           ator_id: userId,
-          ator_nome: `${userName} (Apoio)`,
+          ator_nome: `${userName} (${userEspecialidade || "Clínica"})`,
           ambiente: "clinica",
-          tipo_evento: "parecer_apoio",
-          descricao: `${tituloCompleto} anexado pelo apoio.`,
+          tipo_evento: "parecer_clinico",
+          descricao: `${tituloCompleto} registrado na rede clínica.`,
           metadados: {},
         });
 
@@ -235,7 +244,7 @@ export function ApoioCriancaClient({
         setConteudoParecer("");
         setOrientacoesParecer("");
         setArquivoSelecionado(null);
-        avisar(`${tipoDoc} enviado para ciência de ${responsavelNome}!`);
+        avisar(`${tipoDoc} registrado com sucesso no prontuário!`);
         router.refresh();
       }
     } finally {
@@ -256,7 +265,7 @@ export function ApoioCriancaClient({
         .insert({
           aluno_id: aluno.id,
           autor_id: userId,
-          autor_nome: `${userName} (Profissional de Apoio)`,
+          autor_nome: `${userName} (${userEspecialidade || "Clínica"})`,
           origem: "profissional",
           descricao: textoRelato.trim(),
           sentimento: "neutro",
@@ -264,7 +273,9 @@ export function ApoioCriancaClient({
           anexo_foto_url: relatoFotoUrl,
           anexo_audio_url: relatoAudioUrl,
         })
-        .select("id, numero_relato, autor_nome, origem, descricao, ocorrido_em, anexo_foto_url, anexo_audio_url")
+        .select(
+          "id, numero_relato, autor_nome, origem, descricao, ocorrido_em, anexo_foto_url, anexo_audio_url"
+        )
         .single();
 
       if (error) {
@@ -273,9 +284,9 @@ export function ApoioCriancaClient({
         await supabase.from("timeline_registros").insert({
           aluno_id: aluno.id,
           ator_id: userId,
-          ator_nome: `${userName} (Apoio)`,
+          ator_nome: `${userName} (${userEspecialidade || "Clínica"})`,
           ambiente: "clinica",
-          tipo_evento: "relato_apoio",
+          tipo_evento: "relato_clinico",
           descricao: textoRelato.trim(),
           metadados: {},
         });
@@ -316,7 +327,7 @@ export function ApoioCriancaClient({
           aluno_id: aluno.id,
           indicado_por: userId,
           indicado_por_nome: userName,
-          especialidade: userEspecialidade || "Profissional de Apoio",
+          especialidade: userEspecialidade || "Especialista Clínico",
           tipo_item: tipoIndicacao,
           item_biblioteca_id: itemSelecionadoId || null,
           titulo: tituloFinal,
@@ -332,17 +343,17 @@ export function ApoioCriancaClient({
         await supabase.from("timeline_registros").insert({
           aluno_id: aluno.id,
           ator_id: userId,
-          ator_nome: `${userName} (Apoio)`,
+          ator_nome: `${userName} (${userEspecialidade || "Clínica"})`,
           ambiente: "clinica",
-          tipo_evento: "indicacao_apoio",
-          descricao: `Indicou ${tipoIndicacao} (sem estipular meta): ${tituloFinal}`,
+          tipo_evento: "indicacao_clinica",
+          descricao: `Indicou ${tipoIndicacao}: ${tituloFinal}`,
           metadados: {},
         });
         if (inserted) setIndicacoes((prev) => [inserted, ...prev]);
         setItemSelecionadoId("");
         setTituloIndicacao("");
         setJustificativaIndicacao("");
-        avisar(`Indicação enviada para avaliação de ${responsavelNome}!`);
+        avisar("Indicação enviada para a família e rede de acompanhamento!");
         router.refresh();
       }
     } finally {
@@ -386,12 +397,21 @@ export function ApoioCriancaClient({
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#5A94D4]/45 bg-white px-3.5 py-2 text-xs font-extrabold text-[#1F3F7A] shadow-2xs hover:bg-[#EAF2FB]"
           >
             <Eye className="h-3.5 w-3.5 text-[#5A94D4]" />
-            Consultar PEI (Somente Leitura)
+            PTI Clínico &amp; Plano Escolar
           </Link>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#A99BE8]/30 px-3 py-1.5 text-xs font-extrabold text-[#1F3F7A]">
+          <button
+            type="button"
+            onClick={() => setModalSubsidioAberto(true)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#1F3F7A] px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs hover:opacity-95"
+          >
+            <FileText className="h-3.5 w-3.5 text-[#E9A80B]" />
+            PDF Subsídios p/ Escola
+          </button>
+
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EAF2FB] px-3 py-1.5 text-xs font-extrabold text-[#1F3F7A]">
             <Stethoscope className="h-3.5 w-3.5 text-[#5A94D4]" />
-            Profissional de Apoio
+            {userEspecialidade || "Equipe Clínica"}
           </span>
         </div>
       </div>
@@ -401,8 +421,7 @@ export function ApoioCriancaClient({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5A94D4]">
-              Acompanhamento Compartilhado • Responsável: {responsavelNome}
-              {responsavelEspecialidade ? ` (${responsavelEspecialidade})` : ""}
+              Acompanhamento Compartilhado • Responsável Legal: {aluno.responsavel_1 || "Família"}
             </p>
             <h1 className="mt-1 text-2xl font-extrabold text-[#1F3F7A]">{aluno.nome}</h1>
             <p className="mt-0.5 text-xs font-semibold text-[#1F3F7A]/75">
@@ -414,7 +433,7 @@ export function ApoioCriancaClient({
           </div>
           {typeof aluno.progresso_metas_atual === "number" && (
             <div className="rounded-2xl bg-[#EAF2FB] px-4 py-2 text-right">
-              <p className="text-[10px] font-bold uppercase text-[#5A94D4]">Progresso PEI</p>
+              <p className="text-[10px] font-bold uppercase text-[#5A94D4]">Evolução Atual</p>
               <p className="text-lg font-extrabold text-[#1F3F7A]">
                 {Math.round(aluno.progresso_metas_atual)}%
               </p>
@@ -422,13 +441,13 @@ export function ApoioCriancaClient({
           )}
         </div>
 
-        {/* Selo explícito de escopo LGPD */}
-        <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#A99BE8]/50 bg-[#EAF2FB] p-3.5 text-xs text-[#1F3F7A]">
+        {/* Selo explícito de escopo LGPD — Família responsável legal, Escola conduz PEI, Profissional colabora */}
+        <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#5A94D4]/35 bg-[#EAF2FB] p-3.5 text-xs text-[#1F3F7A]">
           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#5A94D4]" />
           <div>
-            <p className="font-extrabold">Ficha Clínica de Profissional de Apoio (LGPD Art. 14)</p>
-            <p className="mt-0.5 text-[11px] text-[#1F3F7A]/80">
-              Você tem acesso à ficha funcional, orientações da profissional responsável, panorama escolar e PEI em modo somente leitura. Interações privadas família×aluno e dados residenciais são protegidos. Você pode adicionar <strong>barreiras</strong>, <strong>hiperfocos</strong>, <strong>pareceres/instruções/atas/PDFs</strong>, <strong>relatos</strong> e <strong>indicar jogos ou atividades</strong>.
+            <p className="font-extrabold">Rede Colaborativa &amp; Privacidade (LGPD Art. 14)</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-[#1F3F7A]/85">
+              A <strong>Família</strong> é a responsável legal pelas permissões de acesso e a <strong>Escola</strong> conduz o PEI e as adaptações curriculares. Como especialista convidado, você consulta o perfil funcional e o PEI escolar (somente leitura) e colabora com <strong>PTI clínico</strong>, <strong>barreiras e hiperfocos</strong>, <strong>relatos</strong>, <strong>pareceres/atas</strong> e <strong>indicação de jogos</strong>.
             </p>
           </div>
         </div>
@@ -443,20 +462,24 @@ export function ApoioCriancaClient({
         </div>
       )}
 
-      {/* 4 Abas do Profissional de Apoio */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#5A94D4]/25 bg-white p-1.5 text-xs sm:grid-cols-4">
+      {/* 3 Abas estilo Navegador (Pareceres/Atas + Relatos + Barreiras/Hiperfocos unificados) */}
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-300 text-xs">
         {[
-          { id: "ficha", label: "Ficha & Escola" },
-          { id: "pareceres", label: `Pareceres / Atas (${relatorios.length})` },
-          { id: "relatos", label: `Relatos (${registros.length})` },
-          { id: "indicar", label: `Indicar Jogos (${indicacoes.length})` },
+          { id: "ficha", label: "1. Ficha Clínica & Escola" },
+          {
+            id: "relatos_pareceres",
+            label: `2. Relatos, Pareceres & Atas (${relatorios.length + registros.length})`,
+          },
+          { id: "indicar", label: `3. Indicar Jogos & Atividades (${indicacoes.length})` },
         ].map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setAba(tab.id as typeof aba)}
-            className={`cursor-pointer rounded-xl px-2 py-2.5 font-extrabold transition ${
-              aba === tab.id ? "bg-[#1F3F7A] text-white" : "text-[#1F3F7A]/75 hover:bg-[#EAF2FB]"
+            className={`cursor-pointer rounded-t-xl border border-b-0 px-4 py-2.5 font-extrabold transition ${
+              aba === tab.id
+                ? "border-slate-300 bg-white text-[#1F3F7A] shadow-2xs"
+                : "border-transparent bg-slate-200/75 text-slate-600 hover:bg-white/70"
             }`}
           >
             {tab.label}
@@ -465,11 +488,10 @@ export function ApoioCriancaClient({
       </div>
 
       {/* ====================================================================
-          ABA 1: FICHA FUNCIONAL + ESCOLA + ORIENTAÇÕES DA RESPONSÁVEL + BARREIRAS/HIPERFOCOS
+          ABA 1: FICHA FUNCIONAL + LAUDOS + MEDICAÇÃO + CONTEXTO ESCOLAR
          ==================================================================== */}
       {aba === "ficha" && (
         <div className="space-y-4">
-          {/* Ficha Funcional (sem dados privados/residenciais) */}
           <div className="rounded-3xl border border-[#5A94D4]/25 bg-white p-5 shadow-xs text-xs space-y-4">
             <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1F3F7A]">
               <HeartPulse className="h-4 w-4 text-[#5A94D4]" />
@@ -568,12 +590,12 @@ export function ApoioCriancaClient({
             </div>
           </div>
 
-          {/* Orientações da Responsável/Neuropediatra + Panorama Escolar */}
+          {/* Síntese Clínica & Panorama Escolar */}
           <div className="grid gap-4 md:grid-cols-2">
             <div className="rounded-3xl border border-[#A99BE8]/55 bg-white p-5 shadow-xs text-xs space-y-2.5">
               <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1F3F7A]">
                 <ClipboardCheck className="h-4 w-4 text-[#5A94D4]" />
-                Orientações da Responsável ({responsavelNome})
+                Síntese Pedagógica &amp; Alinhamento
               </h3>
               {planoResumo?.parecer_psicopedagoga ? (
                 <p className="rounded-2xl bg-[#EAF2FB]/65 p-3 leading-relaxed text-[#1F3F7A]">
@@ -581,7 +603,7 @@ export function ApoioCriancaClient({
                 </p>
               ) : (
                 <p className="text-[11px] text-[#1F3F7A]/65">
-                  Consulte o PEI em modo somente leitura ou os pareceres na aba ao lado.
+                  Consulte o Estudo de Caso, PAEE e PEI da escola no botão superior &ldquo;PTI Clínico &amp; Plano Escolar&rdquo;.
                 </p>
               )}
               {aluno.status_resumo && (
@@ -629,8 +651,15 @@ export function ApoioCriancaClient({
               )}
             </div>
           </div>
+        </div>
+      )}
 
-          {/* Contribuições diretas do Apoio: BARREIRAS e HIPERFOCOS */}
+      {/* ====================================================================
+          ABA 2 UNIFICADA: BARREIRAS/HIPERFOCOS + PARECERES/ATAS + RELATOS
+         ==================================================================== */}
+      {aba === "relatos_pareceres" && (
+        <div className="space-y-5">
+          {/* Cards movidos para cá: Barreiras Conhecidas e Forças & Hiperfocos */}
           <div className="grid gap-4 md:grid-cols-2">
             <div className="rounded-3xl border border-[#5A94D4]/25 bg-white p-5 shadow-xs text-xs">
               <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1F3F7A]">
@@ -708,144 +737,85 @@ export function ApoioCriancaClient({
               </div>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* ====================================================================
-          ABA 2: PARECERES, INSTRUÇÕES, RELATÓRIOS, ATAS DE REUNIÃO E PDFs
-         ==================================================================== */}
-      {aba === "pareceres" && (
-        <div className="space-y-4">
-          <form
-            onSubmit={handleSalvarParecer}
-            className="space-y-3 rounded-3xl border border-[#5A94D4]/25 bg-white p-5 shadow-xs text-xs"
-          >
-            <h2 className="text-sm font-extrabold text-[#1F3F7A]">
-              Inserir Parecer, Instrução, Relatório, Ata de Reunião ou PDF
-            </h2>
-            <div className="grid gap-2.5 sm:grid-cols-3">
-              <select
-                value={tipoDoc}
-                onChange={(e) => setTipoDoc(e.target.value as typeof tipoDoc)}
-                className="h-10 rounded-xl border border-[#5A94D4]/35 bg-[#EAF2FB]/40 px-3 text-xs font-extrabold text-[#1F3F7A]"
-              >
-                <option value="Parecer Clínico">Parecer Clínico</option>
-                <option value="Instrução Técnica">Instrução / Orientação</option>
-                <option value="Ata de Reunião">Ata de Encontro / Reunião</option>
-                <option value="Relatório de Avaliação">Relatório de Avaliação</option>
-              </select>
-              <input
-                required
-                value={tituloParecer}
-                onChange={(e) => setTituloParecer(e.target.value)}
-                placeholder="Título (ex.: Ata reunião escolar / Evolução fono)"
-                className="h-10 sm:col-span-2 rounded-xl border border-[#5A94D4]/35 px-3 text-xs text-[#1F3F7A]"
-              />
-            </div>
-            <textarea
-              required
-              rows={3}
-              value={conteudoParecer}
-              onChange={(e) => setConteudoParecer(e.target.value)}
-              placeholder="Resumo técnico, observações ou pontos decididos no encontro..."
-              className="w-full rounded-xl border border-[#5A94D4]/35 p-3 text-xs text-[#1F3F7A]"
-            />
-            <input
-              value={orientacoesParecer}
-              onChange={(e) => setOrientacoesParecer(e.target.value)}
-              placeholder="Instruções / recomendações práticas para a equipe e escola (opcional)"
-              className="h-10 w-full rounded-xl border border-[#5A94D4]/35 px-3 text-xs text-[#1F3F7A]"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => pdfRef.current?.click()}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#5A94D4]/40 bg-[#EAF2FB] px-3.5 py-2 font-extrabold text-[#1F3F7A]"
-              >
-                <FileUp className="h-4 w-4 text-[#5A94D4]" />
-                {arquivoSelecionado ? arquivoSelecionado.name : "Anexar PDF ou Foto (LGPD)"}
-              </button>
-
-              <button
-                type="submit"
-                disabled={salvandoParecer}
-                className="cursor-pointer rounded-xl bg-[#1F3F7A] px-5 py-2.5 font-extrabold text-white"
-              >
-                {salvandoParecer ? "Salvando..." : `Salvar ${tipoDoc}`}
-              </button>
-            </div>
-          </form>
-
-          <div className="space-y-2.5">
-            {relatorios.length === 0 ? (
-              <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-5 text-center text-xs text-[#1F3F7A]/70">
-                Nenhum documento ou parecer registrado ainda para {aluno.nome}.
+          {/* Formulários lado a lado: Parecer/Ata/PDF e Relato de Sessão */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <form
+              onSubmit={handleSalvarParecer}
+              className="space-y-3 rounded-3xl border border-[#5A94D4]/25 bg-white p-5 shadow-xs text-xs"
+            >
+              <h2 className="text-sm font-extrabold text-[#1F3F7A]">
+                Inserir Parecer, Avaliação, Ata de Reunião ou PDF
+              </h2>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <select
+                  value={tipoDoc}
+                  onChange={(e) => setTipoDoc(e.target.value as typeof tipoDoc)}
+                  className="h-10 rounded-xl border border-[#5A94D4]/35 bg-[#EAF2FB]/40 px-2.5 text-xs font-extrabold text-[#1F3F7A]"
+                >
+                  <option value="Parecer Clínico">Parecer Clínico</option>
+                  <option value="Instrução Técnica">Instrução / Orientação</option>
+                  <option value="Ata de Reunião">Ata de Encontro / Reunião</option>
+                  <option value="Relatório de Avaliação">Relatório de Avaliação</option>
+                </select>
+                <input
+                  required
+                  value={tituloParecer}
+                  onChange={(e) => setTituloParecer(e.target.value)}
+                  placeholder="Título (ex.: Ata reunião escolar / Avaliação)"
+                  className="h-10 sm:col-span-2 rounded-xl border border-[#5A94D4]/35 px-3 text-xs text-[#1F3F7A]"
+                />
               </div>
-            ) : (
-              relatorios.map((r) => {
-                const anexo = r.url_anexo || r.url_arquivo;
-                return (
-                  <div
-                    key={r.id}
-                    className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 text-xs shadow-2xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="font-extrabold text-[#1F3F7A]">{r.titulo || "Parecer Clínico"}</p>
-                        <p className="text-[11px] font-semibold text-[#5A94D4]">
-                          {r.especialista_nome || "Especialista"} • {r.especialidade || "Equipe"}
-                          {r.data_relatorio
-                            ? ` • ${new Date(r.data_relatorio + "T12:00:00").toLocaleDateString("pt-BR")}`
-                            : ""}
-                        </p>
-                      </div>
-                      {anexo && (
-                        <a
-                          href={anexo}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#EAF2FB] px-2.5 py-1 font-extrabold text-[#1F3F7A] hover:underline"
-                        >
-                          <FileText className="h-3.5 w-3.5 text-[#5A94D4]" />
-                          Abrir PDF/Anexo
-                        </a>
-                      )}
-                    </div>
-                    <p className="mt-2 leading-relaxed text-[#1F3F7A]/85">{r.resumo_clinico}</p>
-                    {r.orientacoes_sessao && (
-                      <p className="mt-1.5 rounded-xl bg-[#EAF2FB]/60 px-3 py-2 text-[11px] text-[#1F3F7A]">
-                        <strong>Orientações:</strong> {r.orientacoes_sessao}
-                      </p>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
+              <textarea
+                required
+                rows={3}
+                value={conteudoParecer}
+                onChange={(e) => setConteudoParecer(e.target.value)}
+                placeholder="Resumo técnico, observações ou pontos decididos no encontro..."
+                className="w-full rounded-xl border border-[#5A94D4]/35 p-3 text-xs text-[#1F3F7A]"
+              />
+              <input
+                value={orientacoesParecer}
+                onChange={(e) => setOrientacoesParecer(e.target.value)}
+                placeholder="Recomendações práticas para a equipe e escola (opcional)"
+                className="h-10 w-full rounded-xl border border-[#5A94D4]/35 px-3 text-xs text-[#1F3F7A]"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => pdfRef.current?.click()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#5A94D4]/40 bg-[#EAF2FB] px-3 py-2 font-extrabold text-[#1F3F7A]"
+                >
+                  <FileUp className="h-4 w-4 text-[#5A94D4]" />
+                  {arquivoSelecionado ? arquivoSelecionado.name : "Anexar PDF / Foto"}
+                </button>
 
-      {/* ====================================================================
-          ABA 3: RELATOS DE SESSÃO & ESCOLA (SEM RELATOS PRIVADOS FAMÍLIA×ALUNO)
-         ==================================================================== */}
-      {aba === "relatos" && (
-        <div className="space-y-4">
-          <form
-            onSubmit={handleSalvarRelato}
-            className="space-y-3 rounded-3xl border border-[#5A94D4]/25 bg-white p-5 shadow-xs text-xs"
-          >
-            <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1F3F7A]">
-              <MessageSquarePlus className="h-4 w-4 text-[#5A94D4]" />
-              Registrar Relato de Atendimento / Evolução
-            </h2>
-            <textarea
-              required
-              rows={3}
-              value={textoRelato}
-              onChange={(e) => setTextoRelato(e.target.value)}
-              placeholder="Escreva um resumo objetivo do atendimento..."
-              className="w-full rounded-xl border border-[#5A94D4]/35 p-3 text-xs text-[#1F3F7A]"
-            />
+                <button
+                  type="submit"
+                  disabled={salvandoParecer}
+                  className="cursor-pointer rounded-xl bg-[#1F3F7A] px-4 py-2 font-extrabold text-white"
+                >
+                  {salvandoParecer ? "Salvando..." : `Salvar ${tipoDoc}`}
+                </button>
+              </div>
+            </form>
+
+            <form
+              onSubmit={handleSalvarRelato}
+              className="space-y-3 rounded-3xl border border-[#5A94D4]/25 bg-white p-5 shadow-xs text-xs"
+            >
+              <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1F3F7A]">
+                <MessageSquarePlus className="h-4 w-4 text-[#5A94D4]" />
+                Registrar Relato de Atendimento / Evolução
+              </h2>
+              <textarea
+                required
+                rows={4}
+                value={textoRelato}
+                onChange={(e) => setTextoRelato(e.target.value)}
+                placeholder="Escreva um resumo objetivo do atendimento ou observação evolutiva..."
+                className="w-full rounded-xl border border-[#5A94D4]/35 p-3 text-xs text-[#1F3F7A]"
+              />
               <AnexoMidiaRelato
                 alunoId={aluno.id}
                 fotoUrl={relatoFotoUrl}
@@ -853,68 +823,127 @@ export function ApoioCriancaClient({
                 onChangeFoto={setRelatoFotoUrl}
                 onChangeAudio={setRelatoAudioUrl}
               />
-            <button
-              type="submit"
-              disabled={salvandoRelato}
-              className="cursor-pointer rounded-xl bg-[#1F3F7A] px-5 py-2.5 font-extrabold text-white"
-            >
-              {salvandoRelato ? "Salvando..." : "Salvar Relato"}
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={salvandoRelato}
+                className="cursor-pointer rounded-xl bg-[#1F3F7A] px-5 py-2.5 font-extrabold text-white"
+              >
+                {salvandoRelato ? "Salvando..." : "Salvar Relato"}
+              </button>
+            </form>
+          </div>
 
-          <div className="space-y-2.5">
-            {registros.length === 0 ? (
-              <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-5 text-center text-xs text-[#1F3F7A]/70">
-                Nenhum relato clínico ou escolar registrado ainda.
-              </div>
-            ) : (
-              registros.map((reg) => (
-                <div
-                  key={reg.id}
-                  className="rounded-2xl border border-[#5A94D4]/20 bg-white p-4 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-extrabold text-[#1F3F7A]">
-                      {reg.numero_relato ? `R-${reg.numero_relato} • ` : ""}
-                      {reg.autor_nome}
-                    </span>
-                    {reg.ocorrido_em && (
-                      <span className="text-[11px] text-[#1F3F7A]/60">
-                        {new Date(reg.ocorrido_em).toLocaleDateString("pt-BR")}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1 leading-relaxed text-[#1F3F7A]/85">{reg.descricao}</p>
-                  {(reg.anexo_foto_url || reg.anexo_audio_url) && (
-                    <div className="mt-2.5 flex flex-col gap-2 rounded-xl border border-[#5A94D4]/20 bg-[#EAF2FB]/40 p-2.5">
-                      {reg.anexo_foto_url && (
-                        <a
-                          href={reg.anexo_foto_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-block w-fit"
-                        >
-                          <img
-                            src={reg.anexo_foto_url}
-                            alt="Foto anexada ao relato"
-                            className="max-h-48 rounded-lg border border-[#5A94D4]/25 object-cover"
-                          />
-                        </a>
-                      )}
-                      {reg.anexo_audio_url && (
-                        <audio controls src={reg.anexo_audio_url} className="h-9 w-full max-w-md" />
+          {/* Históricos lado a lado: Pareceres/Atas e Relatos */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5A94D4]">
+                Pareceres, Avaliações &amp; Atas ({relatorios.length})
+              </h3>
+              {relatorios.length === 0 ? (
+                <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-5 text-center text-xs text-[#1F3F7A]/70">
+                  Nenhum parecer ou ata registrado ainda.
+                </div>
+              ) : (
+                relatorios.map((r) => {
+                  const anexo = r.url_anexo || r.url_arquivo;
+                  return (
+                    <div
+                      key={r.id}
+                      className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 text-xs shadow-2xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-extrabold text-[#1F3F7A]">{r.titulo || "Parecer Clínico"}</p>
+                          <p className="text-[11px] font-semibold text-[#5A94D4]">
+                            {r.especialista_nome || "Especialista"} • {r.especialidade || "Equipe Clínica"}
+                            {r.data_relatorio
+                              ? ` • ${new Date(r.data_relatorio + "T12:00:00").toLocaleDateString("pt-BR")}`
+                              : ""}
+                          </p>
+                        </div>
+                        {anexo && (
+                          <a
+                            href={anexo}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#EAF2FB] px-2.5 py-1 font-extrabold text-[#1F3F7A] hover:underline"
+                          >
+                            <FileText className="h-3.5 w-3.5 text-[#5A94D4]" />
+                            Abrir Anexo
+                          </a>
+                        )}
+                      </div>
+                      <p className="mt-2 whitespace-pre-line leading-relaxed text-[#1F3F7A]/85">
+                        {r.resumo_clinico}
+                      </p>
+                      {r.orientacoes_sessao && (
+                        <p className="mt-1.5 rounded-xl bg-[#EAF2FB]/60 px-3 py-2 text-[11px] text-[#1F3F7A]">
+                          <strong>Orientações:</strong> {r.orientacoes_sessao}
+                        </p>
                       )}
                     </div>
-                  )}
+                  );
+                })
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5A94D4]">
+                Relatos de Evolução ({registros.length})
+              </h3>
+              {registros.length === 0 ? (
+                <div className="rounded-2xl border border-[#5A94D4]/20 bg-white p-5 text-center text-xs text-[#1F3F7A]/70">
+                  Nenhum relato registrado ainda.
                 </div>
-              ))
-            )}
+              ) : (
+                registros.map((reg) => (
+                  <div
+                    key={reg.id}
+                    className="rounded-2xl border border-[#5A94D4]/20 bg-white p-4 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-[#1F3F7A]">
+                        {reg.numero_relato ? `R-${reg.numero_relato} • ` : ""}
+                        {reg.autor_nome}
+                      </span>
+                      {reg.ocorrido_em && (
+                        <span className="text-[11px] text-[#1F3F7A]/60">
+                          {new Date(reg.ocorrido_em).toLocaleDateString("pt-BR")}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 leading-relaxed text-[#1F3F7A]/85">{reg.descricao}</p>
+                    {(reg.anexo_foto_url || reg.anexo_audio_url) && (
+                      <div className="mt-2.5 flex flex-col gap-2 rounded-xl border border-[#5A94D4]/20 bg-[#EAF2FB]/40 p-2.5">
+                        {reg.anexo_foto_url && (
+                          <a
+                            href={reg.anexo_foto_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-block w-fit"
+                          >
+                            <img
+                              src={reg.anexo_foto_url}
+                              alt="Foto anexada ao relato"
+                              className="max-h-48 rounded-lg border border-[#5A94D4]/25 object-cover"
+                            />
+                          </a>
+                        )}
+                        {reg.anexo_audio_url && (
+                          <audio controls src={reg.anexo_audio_url} className="h-9 w-full max-w-md" />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}
 
       {/* ====================================================================
-          ABA 4: INDICAR JOGOS & ATIVIDADES (SEM ESTIPULAR META — VAI PARA A RESPONSÁVEL)
+          ABA 3: INDICAR JOGOS & ATIVIDADES
          ==================================================================== */}
       {aba === "indicar" && (
         <div className="space-y-4">
@@ -925,10 +954,10 @@ export function ApoioCriancaClient({
             <div>
               <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1F3F7A]">
                 <Gamepad2 className="h-4 w-4 text-[#5A94D4]" />
-                Indicar Jogo ou Atividade (sem estipular como meta)
+                Indicar Jogo, Atividade ou Estratégia
               </h2>
               <p className="mt-0.5 text-[11px] text-[#1F3F7A]/75">
-                Sua indicação vai para <strong>{responsavelNome}</strong> avaliar e decidir se libera como Tempo Livre ou inclui no plano da criança.
+                Sua indicação fica registrada para a família e equipe pedagógica avaliarem a liberação na rotina da criança.
               </p>
             </div>
 
@@ -1014,7 +1043,7 @@ export function ApoioCriancaClient({
               disabled={salvandoIndicacao}
               className="cursor-pointer rounded-xl bg-[#1F3F7A] px-5 py-2.5 font-extrabold text-white"
             >
-              {salvandoIndicacao ? "Enviando..." : "Enviar Indicação para Responsável"}
+              {salvandoIndicacao ? "Enviando..." : "Enviar Indicação"}
             </button>
           </form>
 
@@ -1039,7 +1068,7 @@ export function ApoioCriancaClient({
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800">
                       <Clock className="h-3 w-3" />
                       {ind.status === "pendente"
-                        ? "Aguardando responsável"
+                        ? "Em avaliação"
                         : ind.status === "aceita_tempo_livre"
                         ? "Liberada (Tempo Livre)"
                         : ind.status === "aceita_meta"
@@ -1049,7 +1078,7 @@ export function ApoioCriancaClient({
                   </div>
                   <p className="mt-1.5 text-[11px] text-[#1F3F7A]/85">{ind.justificativa}</p>
                   <p className="mt-1 text-[10px] font-semibold text-[#5A94D4]">
-                    Indicado por {ind.indicado_por_nome} ({ind.especialidade || "Apoio"})
+                    Indicado por {ind.indicado_por_nome} ({ind.especialidade || "Equipe Clínica"})
                   </p>
                 </div>
               ))
@@ -1057,6 +1086,22 @@ export function ApoioCriancaClient({
           </div>
         </div>
       )}
-    </div>
+
+      <RelatorioSubsidiosEscolaModal
+        aberto={modalSubsidioAberto}
+        onClose={() => setModalSubsidioAberto(false)}
+        aluno={aluno}
+        perfilAtual={perfilAtual}
+        onNotify={avisar}
+      />
+    
+      <div className="mt-6 w-full pb-4">
+        <TerapeutaTrilhaCard
+          alunoId={aluno?.id || ""}
+          alunoNome={aluno?.nome || "Crianca"}
+          trilhaInicial={trilhaDesbloqueio}
+        />
+      </div>
+</div>
   );
 }

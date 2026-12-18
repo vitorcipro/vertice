@@ -1,4 +1,5 @@
 "use client";
+import { TerapeutaTrilhaCard } from "@/components/mobile/terapeuta-trilha-card";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -24,9 +25,11 @@ import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { AnexoMidiaRelato } from "@/components/mobile/anexo-midia-relato";
 import { MedicamentosReceitaCard } from "@/components/profissional/medicamentos-receita-card";
 import { LaudosMedicosCard } from "@/components/profissional/laudos-medicos-card";
+import { RelatorioSubsidiosEscolaModal } from "@/components/profissional/relatorio-subsidios-escola-modal";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface PerfilProps {
+  trilhaDesbloqueio?: any[];
   aluno: any;
   planoAtual: any;
   metas: any[];
@@ -80,12 +83,13 @@ function formatarPapelExibicao(papel?: string | null): string {
   if (p === "professor") return "Escola";
   if (p === "aluno") return "Criança";
   if (p === "profissional_apoio") return "Equipe Multidisciplinar";
-  if (p === "profissional" || p === "profissional_responsavel") return "Coordenador(a) do PEI";
+  if (p === "profissional" || p === "profissional_responsavel") return "Especialista Coordenador (Clínica)";
   if (p === "adm" || p === "master") return "Coordenação";
   return papel || "Participante";
 }
 
 export function PerfilCriancaClient({
+  trilhaDesbloqueio = [],
   aluno,
   planoAtual,
   metas,
@@ -104,19 +108,21 @@ export function PerfilCriancaClient({
   perfilAtual = null,
   usuarioAtualId,
 }: PerfilProps) {
+  const [modalSubsidioAberto, setModalSubsidioAberto] = useState(false);
+  
   const router = useRouter();
   const searchParams = useSearchParams();
   const abaParam = searchParams.get("aba");
   const subParam = searchParams.get("sub");
-  const initialAba = (["logs", "relatos", "atividades", "jogos", "registros"].includes(abaParam || "")
+  const initialAba = (["logs", "relatos", "atividades", "jogos", "registros", "laudos", "receitas"].includes(abaParam || "")
     ? abaParam
-    : "relatos") as "logs" | "relatos" | "atividades" | "jogos" | "registros";
+    : "relatos") as "logs" | "relatos" | "atividades" | "jogos" | "registros" | "laudos" | "receitas";
   const partidasJogosTimeline = (timeline || []).filter(
     (t) => t.tipo_evento === "jogo_concluido" || t.tipo_evento === "jogo_tempo_livre"
   );
   const totalJogosAba =
     jogosAtribuidos.length > 0 ? jogosAtribuidos.length : partidasJogosTimeline.length;
-  const [abaAtiva, setAbaAtiva] = useState<"logs" | "relatos" | "atividades" | "jogos" | "registros">(initialAba);
+  const [abaAtiva, setAbaAtiva] = useState<"logs" | "relatos" | "atividades" | "jogos" | "registros" | "laudos" | "receitas">(initialAba);
   const [subAbaAtiv, setSubAbaAtiv] = useState<"rotina" | "bncc">(subParam === "bncc" ? "bncc" : "rotina");
   const [modalRelatorioEsp, setModalRelatorioEsp] = useState<any | null>(null);
   const [divParaResolver, setDivParaResolver] = useState<any | null>(null);
@@ -605,14 +611,7 @@ export function PerfilCriancaClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setModalEditar(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            Editar Perfil
-          </button>
+          
           <button
             type="button"
             onClick={() => setModalMeta(true)}
@@ -642,8 +641,16 @@ export function PerfilCriancaClient({
             className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--vertice-primaria,#1B4965)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
           >
             <FileText className="h-3.5 w-3.5" />
-            PEI Bimestral
+            PTI Clínico & Plano Escolar
           </Link>
+          <button
+            type="button"
+            onClick={() => setModalSubsidioAberto(true)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#1F3F7A]/30 bg-[#EAF2FB] px-3.5 py-2 text-xs font-extrabold text-[#1F3F7A] hover:bg-[#1F3F7A] hover:text-white transition"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            PDF Subsídios p/ Escola
+          </button>
         </div>
       </div>
 
@@ -718,13 +725,7 @@ export function PerfilCriancaClient({
               <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--vertice-primaria,#1B4965)]">
                 Perfil Funcional (Base CIF-CJ)
               </h3>
-              <button
-                type="button"
-                onClick={() => setModalEditar(true)}
-                className="text-xs font-semibold text-[#2A6F97] hover:underline"
-              >
-                Atualizar campos
-              </button>
+              
             </div>
 
             <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
@@ -805,30 +806,7 @@ export function PerfilCriancaClient({
           </section>
 
       {/* DESTAQUE CLÍNICO: MEDICAÇÃO EM USO & RECEITUÁRIO MÉDICO */}
-      <MedicamentosReceitaCard
-        alunoId={aluno.id}
-        alunoNome={aluno.nome}
-        alunoDataNascimento={aluno.data_nascimento}
-        medicacaoLegada={aluno.medicacao_cuidados}
-        medicamentosIniciais={medicamentosIniciais}
-        usuarioAtualId={usuarioAtualId}
-        profissionalAtual={perfilAtual}
-        podePrescrever={true}
-      />
-
-      {/* LAUDOS MÉDICOS & AVALIAÇÕES (COM LEITURA IA + LGPD ART. 14) */}
-      <LaudosMedicosCard
-        alunoId={aluno.id}
-        alunoNome={aluno.nome}
-        possuiLaudoAtual={Boolean(aluno.possui_laudo)}
-        urlLaudoLegado={aluno.url_laudo || null}
-        laudosIniciais={laudosIniciais}
-        usuarioAtualId={usuarioAtualId}
-        profissionalAtual={perfilAtual}
-        podeAnexar={true}
-      />
-
-          {/* Card Extra: Divergências Ativas & Alerta de Atenção (Resolução Clínica) */}
+      {/* Card Extra: Divergências Ativas & Alerta de Atenção (Resolução Clínica) */}
           {(divergenciasAbertas.length > 0 || aluno.precisa_atencao) && (
             <section className="rounded-2xl border border-amber-300 bg-amber-50/70 p-4 shadow-xs">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -886,28 +864,54 @@ export function PerfilCriancaClient({
 
           {/* Card 3: BLOCO DE RESUMOS — 5 ABAS IGUAIS AO FIGMA */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-100 pb-3">
+            <div className="mb-4 flex flex-wrap gap-1.5 border-b border-slate-300">
               {[
-                { key: "logs", label: `Logs IA Pais/Escola (${logsIa.length})` },
                 { key: "relatos", label: `Relatos (${relatos.length})` },
-                { key: "atividades", label: `Atividades e Metas (${metas.length + bncc.length})` },
+                { key: "atividades", label: `Atividades & Metas (${metas.length + bncc.length})` },
                 { key: "jogos", label: `Jogos (${totalJogosAba})` },
+                { key: "laudos", label: `Laudos (${laudosIniciais.length})` },
+                { key: "receitas", label: `Medicações & Receitas (${medicamentosIniciais.length})` },
+                { key: "logs", label: `Logs IA (${logsIa.length})` },
                 { key: "registros", label: `Linha do Tempo (${timeline.length})` },
               ].map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
                   onClick={() => setAbaAtiva(tab.key as typeof abaAtiva)}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                    abaAtiva === tab.key
-                      ? "bg-[var(--vertice-primaria,#1B4965)] text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
+                  className={`cursor-pointer rounded-t-xl border border-b-0 px-3.5 py-2 text-xs font-extrabold transition ${abaAtiva === tab.key ? "border-slate-300 bg-white text-[#1F3F7A] shadow-2xs" : "border-transparent bg-slate-100 text-slate-600 hover:bg-slate-200/70"}`}
                 >
                   {tab.label}
                 </button>
               ))}
             </div>
+            {abaAtiva === "laudos" && (
+              <div className="pt-1">
+                <LaudosMedicosCard
+        alunoId={aluno.id}
+        alunoNome={aluno.nome}
+        possuiLaudoAtual={Boolean(aluno.possui_laudo)}
+        urlLaudoLegado={aluno.url_laudo || null}
+        laudosIniciais={laudosIniciais}
+        usuarioAtualId={usuarioAtualId}
+        profissionalAtual={perfilAtual}
+        podeAnexar={true}
+      />
+              </div>
+            )}
+            {abaAtiva === "receitas" && (
+              <div className="pt-1">
+                <MedicamentosReceitaCard
+        alunoId={aluno.id}
+        alunoNome={aluno.nome}
+        alunoDataNascimento={aluno.data_nascimento}
+        medicacaoLegada={aluno.medicacao_cuidados}
+        medicamentosIniciais={medicamentosIniciais}
+        usuarioAtualId={usuarioAtualId}
+        profissionalAtual={perfilAtual}
+        podePrescrever={true}
+      />
+              </div>
+            )}
 
             <div className="vertice-scroll h-[470px] overflow-y-auto pr-2 pt-1 pb-2">
             {/* ABA 1: LOGS IA */}
@@ -2256,6 +2260,21 @@ export function PerfilCriancaClient({
           </div>
         </div>
       )}
-    </div>
+
+      <RelatorioSubsidiosEscolaModal
+        aberto={modalSubsidioAberto}
+        onClose={() => setModalSubsidioAberto(false)}
+        aluno={aluno}
+        perfilAtual={perfilAtual}
+      />
+    
+      <div className="mt-6 w-full pb-4">
+        <TerapeutaTrilhaCard
+          alunoId={aluno?.id || ""}
+          alunoNome={aluno?.nome || "Crianca"}
+          trilhaInicial={trilhaDesbloqueio}
+        />
+      </div>
+</div>
   );
 }

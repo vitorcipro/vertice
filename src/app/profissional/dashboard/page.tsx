@@ -44,7 +44,8 @@ export default async function DashboardProfissionalPage() {
       .select(
         "id, nome, via_entrada, condicao_hipotese, progresso_metas_atual, meta_principal_label, nivel_risco, precisa_atencao, profissional_responsavel_id"
       )
-      .order("nome"),
+      .eq("arquivado", false)
+        .order("nome"),
     supabase
       .from("divergencias")
       .select("id, aluno_id, tipo_divergencia, resumo_lado_a, resumo_lado_b, hipotese_clinica_ia, criado_em")

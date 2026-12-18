@@ -317,11 +317,11 @@ export function AdminClienteDetalhe({
                 <Target className="h-3.5 w-3.5" /> Metas &amp; Evolução
               </p>
               <p className="mt-1 text-2xl font-extrabold text-emerald-800">
-                {m.cumpridas_80_mais ?? 0} / {m.total_estipuladas ?? 0}{" "}
-                <span className="text-sm font-bold">({taxaMetas}%)</span>
+                {m.progresso_medio_alunos ?? 0}%{" "}
+                <span className="text-xs font-bold text-emerald-700">progresso médio</span>
               </p>
               <p className="mt-1 text-[11px] text-emerald-800">
-                Progresso médio dos alunos: <strong>{m.progresso_medio_alunos ?? 0}%</strong>
+                <strong>{m.cumpridas_80_mais ?? 0}</strong> de <strong>{m.total_estipuladas ?? 0}</strong> metas concluídas (≥80%) • {taxaMetas}% concl.
               </p>
             </div>
 
@@ -422,7 +422,7 @@ export function AdminClienteDetalhe({
                   <option value="equipe_gratuita">Equipe Gratuita</option>
                   <option value="trial">Trial 7 dias</option>
                   <option value="ativa">Ativa (Pagante)</option>
-                  <option value="cortesia">Cortesia (Cris / Beta Testers)</option>
+                  <option value="cortesia">Cortesia</option>
                   <option value="pendente">Pendente</option>
                   <option value="atrasada">Atrasada</option>
                   <option value="suspensa">Suspensa (Modo Consulta)</option>
@@ -507,7 +507,7 @@ export function AdminClienteDetalhe({
                     className="rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 font-semibold"
                   >
                     <option value="vitalicia">Vitalícia (Sem vencimento)</option>
-                    <option value="anual">1 Ano Grátis (Beta Tester)</option>
+                    <option value="anual">1 Ano Grátis</option>
                     <option value="personalizada">Até data específica</option>
                   </select>
                   {assForm.cortesia_tipo === "personalizada" && (
@@ -522,7 +522,7 @@ export function AdminClienteDetalhe({
                 <input
                   value={assForm.cortesia_motivo}
                   onChange={(e) => setAssForm({ ...assForm, cortesia_motivo: e.target.value })}
-                  placeholder="Motivo (ex.: Parceira fundadora Cris / Beta tester)"
+                  placeholder="Motivo da cortesia (ex.: Parceria institucional / Piloto)"
                   className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5"
                 />
               </div>

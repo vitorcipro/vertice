@@ -22,7 +22,11 @@ function formatarPapelLabel(papel?: string): string {
   const p = (papel || "").toLowerCase();
   if (p === "profissional_apoio") return "Equipe Multidisciplinar";
   if (p === "profissional_responsavel" || p === "profissional") return "Profissional Responsável";
-  if (p === "professor") return "Professor / Escola";
+  if (p === "diretor_escola") return "Diretor(a) Escolar • Escola";
+  if (p === "coordenador_escola") return "Coordenador(a) Pedagógico(a) • Escola";
+  if (p === "professor_aee") return "Professor(a) do AEE • Escola";
+  if (p === "apoio_escolar") return "Profissional de Apoio Escolar (AT) • Escola";
+  if (p === "professor") return "Professor(a) • Escola";
   if (p === "pai") return "Família / Responsável";
   return papel || "Participante";
 }

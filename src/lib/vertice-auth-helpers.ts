@@ -17,19 +17,31 @@ export const FIGURAS_SENHA_ALUNO: FiguraSenha[] = [
   { id: "arcoiris", emoji: "🌈", label: "Arco-Íris" },
 ];
 
-/**
- * Converte a senha escolhida pelo aluno (figuras, PIN ou texto) para o formato
- * aceito pelo Supabase Auth (maiúsculas, minúsculas, números e símbolo).
- */
 export function formatarSegredoAluno(modo: ModoSenhaAluno, valor: string): string {
   const clean = valor.trim();
-  if (modo === "figuras") {
-    return `VrtFig26#${clean}`;
-  }
-  if (modo === "pin") {
-    return `VrtPin26#${clean}`;
-  }
+  if (modo === "figuras") return `VrtFig26#${clean}`;
+  if (modo === "pin") return `VrtPin26#${clean}`;
   return clean;
+}
+
+export function ehPerfilEscola(tipo?: string | null): boolean {
+  return (
+    tipo === "diretor_escola" ||
+    tipo === "coordenador_escola" ||
+    tipo === "professor_aee" ||
+    tipo === "professor" ||
+    tipo === "apoio_escolar"
+  );
+}
+
+export function ehGestorOuAeeEscola(tipo?: string | null): boolean {
+  return (
+    tipo === "master" ||
+    tipo === "adm" ||
+    tipo === "diretor_escola" ||
+    tipo === "coordenador_escola" ||
+    tipo === "professor_aee"
+  );
 }
 
 export function ehProfissionalApoio(tipo?: string | null): boolean {
@@ -42,12 +54,15 @@ export function ehAcessoPainelWeb(tipo?: string | null): boolean {
     tipo === "adm" ||
     tipo === "profissional" ||
     tipo === "profissional_apoio" ||
-    tipo === "terapeuta"
+    tipo === "terapeuta" ||
+    ehPerfilEscola(tipo)
   );
 }
 
 export function rotaPrincipalPorTipo(tipo?: string | null): string {
-  return ehAcessoPainelWeb(tipo) ? "/profissional/dashboard" : "/mobile";
+  if (ehPerfilEscola(tipo)) return "/escola/dashboard";
+  if (ehAcessoPainelWeb(tipo)) return "/profissional/dashboard";
+  return "/mobile";
 }
 
 export function nomePapelLegivel(tipo?: string | null): string {
@@ -55,12 +70,20 @@ export function nomePapelLegivel(tipo?: string | null): string {
     case "master":
     case "adm":
       return "Administrador Master";
+    case "diretor_escola":
+      return "Diretor(a) Escolar";
+    case "coordenador_escola":
+      return "Coordenador(a) Pedagógico(a)";
+    case "professor_aee":
+      return "Professor(a) do AEE (Sala de Recursos)";
+    case "professor":
+      return "Professor(a)";
+    case "apoio_escolar":
+      return "Profissional de Apoio Escolar (AT / Mediador)";
     case "profissional":
     case "profissional_apoio":
     case "terapeuta":
-      return "Profissional";
-    case "professor":
-      return "Professor / Escola (AEE)";
+      return "Especialista / Equipe Clínica";
     case "pai":
       return "Família / Responsável";
     case "aluno":
@@ -72,5 +95,5 @@ export function nomePapelLegivel(tipo?: string | null): string {
 
 export function rotuloEquipePorEspecialidade(especialidade?: string | null): string {
   const esp = (especialidade || "").trim();
-  return esp ? `${esp} • Equipe` : "Equipe Multidisciplinar";
+  return esp ? `${esp} • Equipe Clínica` : "Equipe Clínica Externa";
 }

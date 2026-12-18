@@ -119,8 +119,16 @@ export default async function PaginaApoioCrianca({
   }
 
   const perfil = perfilRes.data;
+  const { data: trilhaWebRows } = await supabase
+    .from("aluno_trilha_desbloqueio")
+    .select("*")
+    .eq("aluno_id", id)
+    .eq("ativo", true)
+    .order("ordem", { ascending: true });
+
   return (
     <ApoioCriancaClient
+        trilhaDesbloqueio={trilhaWebRows || []}
       userId={user.id}
       userName={perfil?.nome_completo || "Profissional"}
       userEspecialidade={perfil?.especialidade || "Equipe Multidisciplinar"}

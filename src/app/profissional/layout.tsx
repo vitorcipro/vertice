@@ -67,6 +67,7 @@ export default async function ProfissionalLayout({
         .select(
           "id, nome, condicao_hipotese, precisa_atencao, nivel_risco, status_resumo, progresso_metas_atual, profissional_responsavel_id"
         )
+        .eq("arquivado", false)
         .order("nome"),
       // Mesma fonte do Painel (/profissional/dashboard): alertas_criticos_ia ativos
       supabase

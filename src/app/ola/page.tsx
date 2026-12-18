@@ -7,9 +7,8 @@ import {
   LayoutDashboard,
   Ticket,
   LogOut,
-  Users,
-  Lock,
   PlusCircle,
+  GraduationCap,
 } from "lucide-react";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { VerticeLogo } from "@/components/vertice-logo";
@@ -21,8 +20,8 @@ import {
 } from "@/lib/vertice-termos-lgpd";
 import {
   ehAcessoPainelWeb,
+  ehPerfilEscola,
   nomePapelLegivel,
-  rotuloEquipePorEspecialidade,
 } from "@/lib/vertice-auth-helpers";
 
 export default async function PaginaOla() {
@@ -36,7 +35,6 @@ export default async function PaginaOla() {
     redirect("/login");
   }
 
-  // Se for administrador SaaS (Amazona Tech), entra direto no Painel Administrativo (/admin)
   if (user.user_metadata?.admin_saas === true) {
     redirect("/admin");
   }
@@ -45,7 +43,7 @@ export default async function PaginaOla() {
     redirect("/admin");
   }
 
-  const [{ data: perfil }, { data: alunos }, { data: vinculos }] = await Promise.all([
+  const [{ data: perfil }, { count: qtdAlunos }] = await Promise.all([
     supabase
       .from("perfis_usuarios")
       .select("id, nome_completo, tipo, especialidade, lgpd_aceite_versao, lgpd_aceite_em, precisa_trocar_senha")
@@ -53,13 +51,8 @@ export default async function PaginaOla() {
       .maybeSingle(),
     supabase
       .from("alunos")
-      .select("id, nome, nome_preferido, ano_escolar, profissional_responsavel_id")
-      .order("nome", { ascending: true }),
-    supabase
-      .from("vinculos_acesso")
-      .select("aluno_id, papel_vinculo")
-      .eq("usuario_id", user.id)
-      .eq("ativo", true),
+      .select("id", { count: "exact", head: true })
+      .eq("arquivado", false),
   ]);
 
   const tipo = perfil?.tipo || (user.user_metadata?.tipo as string | undefined) || "pai";
@@ -85,21 +78,16 @@ export default async function PaginaOla() {
     );
   }
 
-  if ((perfil as any)?.precisa_trocar_senha) {
+  if ((perfil as Record<string, unknown> | null)?.precisa_trocar_senha) {
     redirect("/redefinir-senha?obrigatorio=1");
   }
 
   const primeiroNome = nomeBruto.trim().split(/\s+/).slice(0, 2).join(" ");
+  const isEscola = ehPerfilEscola(tipo);
   const podePainelWeb = ehAcessoPainelWeb(tipo);
   const isMaster = tipo === "master" || tipo === "adm";
   const isFamilia = tipo === "pai";
-  const listaAlunos = alunos || [];
-  const rotuloEquipe = rotuloEquipePorEspecialidade(perfil?.especialidade);
-
-  const mapaPapel = new Map<string, string>();
-  for (const v of vinculos || []) {
-    mapaPapel.set(v.aluno_id, v.papel_vinculo);
-  }
+  const totalAlunos = qtdAlunos || 0;
 
   async function sairAction() {
     "use server";
@@ -127,73 +115,26 @@ export default async function PaginaOla() {
           </p>
         </div>
 
-        {/* Resumo LGPD */}
-        <div className="mt-6 rounded-2xl border border-[#5A94D4]/25 bg-[#EAF2FB]/55 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#1F3F7A]">
-              <Users className="h-4 w-4 text-[#5A94D4]" />
-              {tipo === "aluno"
-                ? "Seu espaço vinculado"
-                : `Crianças vinculadas ao seu acesso (${listaAlunos.length})`}
-            </p>
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#5A94D4]">
-              <Lock className="h-3 w-3" />
-              LGPD Ativo
-            </span>
-          </div>
-
-          {listaAlunos.length === 0 ? (
-            <p className="mt-2 text-xs text-[#1F3F7A]/75">
-              Nenhuma criança vinculada ainda.{" "}
-              {isFamilia
-                ? "Cadastre sua criança agora (com Anamnese guiada) ou resgate um código de convite recebido do profissional."
-                : tipo !== "aluno"
-                ? "Você pode resgatar um código de convite ou cadastrar uma criança no seu painel."
-                : ""}
-            </p>
-          ) : (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {listaAlunos.map((al) => {
-                const isCoord =
-                  al.profissional_responsavel_id === user.id ||
-                  mapaPapel.get(al.id) === "profissional_responsavel";
-                const isEquipe = mapaPapel.get(al.id) === "profissional_apoio" || (!isCoord && podePainelWeb && !isMaster);
-
-                const papel = isMaster
-                  ? "Master"
-                  : isCoord
-                  ? "Coordenador(a) do PEI"
-                  : isEquipe
-                  ? rotuloEquipe
-                  : null;
-
-                return (
-                  <span
-                    key={al.id}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#5A94D4]/25 bg-white px-2.5 py-1 text-xs font-bold text-[#1F3F7A]"
-                  >
-                    <span>{al.nome}</span>
-                    {papel && (
-                      <span
-                        className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
-                          isEquipe
-                            ? "bg-[#A99BE8]/35 text-[#1F3F7A]"
-                            : "bg-[#EAF2FB] text-[#5A94D4]"
-                        }`}
-                      >
-                        {papel}
-                      </span>
-                    )}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Botões de entrada */}
+        {/* Botões de entrada (sem expor nomes de crianças na tela de boas-vindas — LGPD) */}
         <div className="mt-6 space-y-2.5">
-          {podePainelWeb ? (
+          {isEscola ? (
+            <>
+              <Link
+                href="/escola/dashboard"
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#1B3A36] text-sm font-extrabold text-white shadow-sm transition hover:opacity-95"
+              >
+                <GraduationCap className="h-4 w-4 text-emerald-300" />
+                Abrir Painel da Escola
+              </Link>
+              <Link
+                href="/mobile"
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 text-xs font-extrabold text-[#1B3A36] transition hover:bg-white"
+              >
+                <Smartphone className="h-4 w-4 text-emerald-700" />
+                Abrir Versão Mobile (Sala de Aula)
+              </Link>
+            </>
+          ) : podePainelWeb ? (
             <>
               <Link
                 href="/profissional/dashboard"
@@ -202,6 +143,15 @@ export default async function PaginaOla() {
                 <LayoutDashboard className="h-4 w-4" />
                 Abrir Painel do Profissional
               </Link>
+              {isMaster && (
+                <Link
+                  href="/escola/dashboard"
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#1B3A36] text-xs font-extrabold text-white transition hover:opacity-95"
+                >
+                  <GraduationCap className="h-4 w-4 text-emerald-300" />
+                  Abrir Painel da Escola (Master)
+                </Link>
+              )}
               <Link
                 href="/mobile"
                 className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#5A94D4]/40 bg-[#EAF2FB] text-xs font-extrabold text-[#1F3F7A] transition hover:bg-white"
@@ -210,7 +160,7 @@ export default async function PaginaOla() {
                 {isMaster ? "Abrir Simulador Mobile (Master)" : "Abrir Versão Mobile"}
               </Link>
             </>
-          ) : isFamilia && listaAlunos.length === 0 ? (
+          ) : isFamilia && totalAlunos === 0 ? (
             <>
               <Link
                 href="/cadastrar-crianca"

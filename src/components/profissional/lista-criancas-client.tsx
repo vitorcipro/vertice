@@ -489,7 +489,7 @@ export function ListaCriancasClient({
                                 : "bg-[#A99BE8]/30 text-[#1F3F7A]"
                             }`}
                           >
-                            {isCoord ? "Coordenador(a) do PEI" : espLabel}
+                            {isCoord ? "Acompanhamento Clínico" : espLabel}
                           </span>
                         </div>
                       );
@@ -550,7 +550,7 @@ export function ListaCriancasClient({
                         className="inline-flex items-center gap-1 rounded-lg bg-[var(--vertice-primaria,#1B4965)] px-2.5 py-1.5 text-xs font-medium text-white hover:opacity-90"
                       >
                         <FileText className="h-3.5 w-3.5" />
-                        PEI
+                        PTI
                       </Link>
                       {(a.profissional_responsavel_id === criadorId || usuarioTipo === "master") && (
                         <button

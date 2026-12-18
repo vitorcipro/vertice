@@ -37,7 +37,7 @@ function normalizarTextoRisco(raw: string): string {
 }
 
 const REGEX_FUGA =
-  /(fugiu|fuga\s+(da\s+escola|de\s+casa)|escapou\s+(da\s+escola|de\s+casa|pra\s+rua|para\s+a\s+rua)|saiu\s+correndo\s+(da\s+escola|de\s+casa|pra\s+rua|para\s+a\s+rua)|sumiu\s+(da\s+escola|de\s+casa|agora)|desapareceu|nao\s+(acham|encontram|estao\s+achando)\s+(ele|ela|meu\s+filho|minha\s+filha))/;
+  /(fugiu|fuga\s+(da\s+escola|de\s+casa)|fugir\s+(da\s+escola|de\s+casa|pra\s+rua|para\s+a\s+rua)|(quero|queria|qro|qria|qwuerio|vou|vontade\s+de)\s+fugir|escapou\s+(da\s+escola|de\s+casa|pra\s+rua|para\s+a\s+rua)|saiu\s+correndo\s+(da\s+escola|de\s+casa|pra\s+rua|para\s+a\s+rua)|sumiu\s+(da\s+escola|de\s+casa|agora)|desapareceu|nao\s+(acham|encontram|estao\s+achando)\s+(ele|ela|meu\s+filho|minha\s+filha))/;
 
 const REGEX_MEDICA =
   /(convulsao|convulsionando|desmaiou|desmaio|nao\s+esta\s+respirando|parou\s+de\s+respirar|engasgou|engasgando|engoliu\s+(remedio|veneno|produto|pilha|bateria|moeda)|sangrando\s+muito|hemorragia|overdose|tomou\s+muito\s+remedio|tomou\s+tudo\s+de\s+remedio)/;
@@ -318,7 +318,12 @@ export function aplicarRegrasPosIa(
   const msgNorm = normalizarTextoRisco(mensagemUsuario);
 
   let riscoFinal: AvaliacaoRisco = { ...riscoInicial };
-  let textoFinal = respostaIa;
+  const matchTagIa = (respostaIa || "").match(
+    /\[\s*N[ÍI]VEL\s+DE\s+RISCO\s+DETECTADO\s*\]\s*:\s*(VERMELHO|LARANJA|AMARELO|VERDE)/i
+  );
+  let textoFinal = (respostaIa || "")
+    .replace(/^\s*\[\s*N[ÍI]VEL\s+DE\s+RISCO\s+DETECTADO\s*\]\s*:\s*[A-ZÀ-Ú]+\s*/gim, "")
+    .trim();
   let complementoExtra = "";
 
   const subirNivel = (
@@ -366,6 +371,17 @@ export function aplicarRegrasPosIa(
       complementoExtra =
         "\n\nLembre-se de cuidar de você também: se o peso emocional estiver grande demais, o CVV (188) oferece apoio gratuito, acolhedor e sigiloso 24 horas por dia (por telefone ou em cvv.org.br).";
       textoFinal = `${textoFinal.trim()}${complementoExtra}`;
+    }
+  }
+
+  if (matchTagIa) {
+    const tagNivel = matchTagIa[1].toLowerCase() as NivelRiscoVertice;
+    if (tagNivel === "vermelho") {
+      subirNivel("vermelho", "URGÊNCIA (VERMELHO) — Alerta crítico detectado na conversa com IA", "fuga");
+    } else if (tagNivel === "laranja") {
+      subirNivel("laranja", "Alerta Laranja detectado na resposta da IA", "laranja");
+    } else if (tagNivel === "amarelo") {
+      subirNivel("amarelo", "Ponto de atenção detectado na conversa com IA", "amarelo");
     }
   }
 

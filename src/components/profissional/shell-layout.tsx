@@ -51,8 +51,8 @@ function getPageTitle(pathname: string): string {
   if (pathname.startsWith("/profissional/profissionais")) return "Profissionais";
   if (pathname.startsWith("/profissional/agenda")) return "Agenda";
   if (pathname.startsWith("/profissional/administracao")) return "Administração";
-  if (pathname.includes("/pei")) return "PEI Bimestral";
-  if (pathname.startsWith("/profissional/criancas/")) return "Perfil da Criança";
+  if (pathname.includes("/pei")) return "PTI Clínico & Plano Escolar";
+  if (pathname.startsWith("/profissional/criancas/")) return "Prontuário da Criança";
   if (pathname.startsWith("/profissional/criancas")) return "Crianças";
   return "Dashboard";
 }
@@ -140,26 +140,19 @@ export function ProfissionalShellLayout({
       .slice(0, 6);
   }, [searchTerm, quickStudents]);
 
-  const navItems = [
+  void validationCount;
+  const navItems: { href: string; label: string; icon: typeof LayoutGrid; badge?: number }[] = [
     { href: "/profissional/dashboard", label: "Dashboard", icon: LayoutGrid },
-    {
-      href: "/profissional/fila-validacao",
-      label: "Fila de Validação",
-      icon: ListChecks,
-      badge: validationCount,
-    },
     { href: "/profissional/criancas", label: "Crianças", icon: Baby },
-    { href: "/profissional/curadoria-ia", label: "Curadoria IA", icon: Sparkles },
     { href: "/profissional/bibliotecas", label: "Bibliotecas", icon: BookOpen },
     { href: "/profissional/profissionais", label: "Profissionais", icon: Users },
-  { href: "/profissional/convites", label: "Convites", icon: Ticket },
+    { href: "/profissional/convites", label: "Convites", icon: Ticket },
     { href: "/profissional/agenda", label: "Agenda", icon: Calendar },
     { href: "/profissional/administracao", label: "Administração", icon: Settings },
   ].filter((item) => {
-    if (isPlanoGratuito) {
-      if (item.href === "/profissional/curadoria-ia" || item.href === "/profissional/fila-validacao") {
-        return false;
-      }
+    // Plano gratuito não convida ninguém (apenas contribui ou cadastra criança sob sua tutela)
+    if (isPlanoGratuito && item.href === "/profissional/convites") {
+      return false;
     }
     return true;
   });

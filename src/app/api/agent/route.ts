@@ -133,7 +133,7 @@ export async function GET(request: Request) {
     const ordered = (data || []).reverse().map((m) => ({
       id: m.id,
       from: m.remetente as "user" | "ia",
-      text: m.conteudo,
+      text: String(m.conteudo || "").replace(/^\s*\[\s*N[ÍI]VEL\s+DE\s+RISCO\s+DETECTADO\s*\]\s*:\s*[A-ZÀ-Ú]+\s*/gim, "").trim(),
       riskLevel: m.nivel_risco,
       createdAt: m.criado_em,
       feedback: m.id ? feedbackMap.get(m.id) || null : null,
@@ -326,18 +326,31 @@ export async function POST(request: Request) {
           nivel_risco: riscoFinal.nivel,
         }),
         riscoFinal.criarAlertaCritico && !["master", "adm", "profissional"].includes(effectiveRole)
-          ? supabase.from("alertas_criticos_ia").insert({
-              aluno_id: studentId,
-              profissional_destino_id: profDestinoId,
-              origem_usuario_id: user!.id,
-              origem_papel: effectiveRole,
-              origem_nome: userName,
-              nivel_risco: riscoFinal.nivel,
-              motivo_gatilho: riscoFinal.motivo,
-              mensagem_usuario: message,
-              resposta_ia: replyText,
-              status: "pendente",
-            })
+          ? (async () => {
+              const { error: rpcErr } = await supabase.rpc("vertice_registrar_alerta_critico_ia", {
+                p_aluno_id: studentId,
+                p_origem_papel: effectiveRole,
+                p_origem_nome: userName,
+                p_nivel_risco: riscoFinal.nivel,
+                p_motivo_gatilho: riscoFinal.motivo,
+                p_mensagem_usuario: message,
+                p_resposta_ia: replyText,
+              });
+              if (rpcErr) {
+                await supabase.from("alertas_criticos_ia").insert({
+                  aluno_id: studentId,
+                  profissional_destino_id: profDestinoId,
+                  origem_usuario_id: user!.id,
+                  origem_papel: effectiveRole,
+                  origem_nome: userName,
+                  nivel_risco: riscoFinal.nivel,
+                  motivo_gatilho: riscoFinal.motivo,
+                  mensagem_usuario: message,
+                  resposta_ia: replyText,
+                  status: "pendente",
+                });
+              }
+            })()
           : Promise.resolve(),
       ]);
 
@@ -659,7 +672,8 @@ export async function POST(request: Request) {
           .select(
             "nome, via_entrada, condicao_hipotese, progresso_metas_atual, meta_principal_label, status_resumo, nivel_risco"
           )
-          .order("nome"),
+          .eq("arquivado", false)
+        .order("nome"),
         supabase
           .from("divergencias")
           .select("tipo_divergencia, resumo_lado_a, resumo_lado_b, hipotese_clinica_ia, status")

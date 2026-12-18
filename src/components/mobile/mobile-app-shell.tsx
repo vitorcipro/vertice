@@ -56,6 +56,7 @@ import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { uploadVerticeAvatar, uploadVerticeDocumento } from "@/lib/vertice-storage";
 import { VerticeLogo } from "@/components/vertice-logo";
 import { MiniJogoMemoria } from "@/components/mobile/mini-jogo-memoria";
+import { MotorJogoRouter } from "@/components/mobile/motor-jogo-router";
 import { IaBusyAlert } from "@/components/ia-busy-alert";
 import { VerticeMarkdown } from "@/components/vertice-markdown";
 import { PranchaCaa } from "@/components/mobile/prancha-caa";
@@ -65,7 +66,18 @@ import { AnexoMidiaRelato } from "@/components/mobile/anexo-midia-relato";
 import { LaudosMobileCard } from "@/components/mobile/laudos-mobile-card";
 import { FamiliaContaCard } from "@/components/mobile/familia-conta-card";
 import { ProfissionalAcoesMobile } from "@/components/mobile/profissional-acoes-mobile";
+import { TerapeutaTrilhaCard } from "@/components/mobile/terapeuta-trilha-card";
 import { FamiliaAlertasPush } from "@/components/mobile/familia-alertas-push";
+import { FamiliaOnboardingBanner } from "@/components/mobile/familia-onboarding-banner";
+import { FamiliaAutonomiaCard } from "@/components/mobile/familia-autonomia-card";
+import { FamiliaMetasCasaCreator } from "@/components/mobile/familia-metas-casa-card";
+import { FamiliaMedicacaoCard } from "@/components/mobile/familia-medicacao-card";
+import { FamiliaDadosResponsavelCard } from "@/components/mobile/familia-dados-responsavel-card";
+import { CuidadorAteView, RecadosCuidadorFamiliaCard } from "@/components/mobile/cuidador-ate-view";
+import { AlunoEmocoesCard } from "@/components/mobile/aluno-emocoes-card";
+import { AlunoMontanhaEstrelasCard, AlunoMontanhaTopo } from "@/components/mobile/aluno-montanha-estrelas-card";
+import { AlunoAmigoVozCard } from "@/components/mobile/aluno-amigo-voz-card";
+import { FamiliaControlesAlunoCard } from "@/components/mobile/familia-controles-aluno-card";
 import { FamiliaPlanoMobile } from "@/components/mobile/familia-plano-mobile";
 import { ProfissionalPlanoMobile } from "@/components/mobile/profissional-plano-mobile";
 import { falarTextoPtBr } from "@/lib/vertice-speech";
@@ -79,7 +91,14 @@ interface MobileShellProps {
   userName: string;
   userTipo?: string;
   userEspecialidade?: string;
-  initialRole: "pai" | "professor" | "aluno" | "profissional";
+  perfilCompleto?: any;
+  initialRole: "pai" | "professor" | "aluno" | "profissional" | "cuidador";
+  metasAutonomia?: any[];
+  medicamentosRelatos?: any[];
+  lembretesPush?: any[];
+  recadosCuidador?: any[];
+  estrelasDiarias?: any[];
+  trilhaDesbloqueio?: any[];
   alunos: any[];
   jogosAtribuidos: any[];
   metas: any[];
@@ -366,6 +385,13 @@ export function MobileAppShell({
   microlicoesInteracoes = [],
   medicamentosAlunos = [],
   laudosAlunos = [],
+  perfilCompleto = null,
+  metasAutonomia = [],
+  medicamentosRelatos = [],
+  lembretesPush = [],
+  recadosCuidador = [],
+  estrelasDiarias = [],
+  trilhaDesbloqueio = [],
   isPlanoGratuitoProf = false,
   assinaturaFamilia = null,
   lgpdAceiteEm = null,
@@ -382,7 +408,7 @@ export function MobileAppShell({
 
   // Navegação e estados base
   const [screen, setScreen] = useState<"splash" | "login" | "app">("app");
-  const [role, setRole] = useState<"pai" | "professor" | "aluno" | "profissional">(initialRole);
+  const [role, setRole] = useState<"pai" | "professor" | "aluno" | "profissional" | "cuidador">(initialRole);
   const [modoAlunoTravadoPais, setModoAlunoTravadoPais] = useState(false);
   const [modalPinSaida, setModalPinSaida] = useState(false);
   const [pinSaidaDigitado, setPinSaidaDigitado] = useState("");
@@ -441,6 +467,8 @@ export function MobileAppShell({
   const [feedbacksDados, setFeedbacksDados] = useState<Record<number, "funcionou" | "nao_funcionou">>({});
 
   // Estados Aluno (Bateria + Jogo)
+  const [estrelasLocais, setEstrelasLocais] = useState<any[]>(estrelasDiarias);
+  const [alunoOverrides, setAlunoOverrides] = useState<Record<string, any>>({});
   const [bateriaNivel, setBateriaNivel] = useState<"cheia" | "metade" | "baixa" | null>(null);
   const [bateriaFeedback, setBateriaFeedback] = useState<string | null>(null);
   const [jogoAtivo, setJogoAtivo] = useState<any | null>(null);
@@ -544,6 +572,9 @@ export function MobileAppShell({
     () => alunosLocais.find((a) => a.id === selectedAlunoId) || alunosLocais[0] || null,
     [alunosLocais, selectedAlunoId]
   );
+  const alunoAtualEfetivo = alunoAtual ? { ...alunoAtual, ...(alunoOverrides[alunoAtual.id] || {}) } : null;
+  const totalEstrelasAlunoAtual = estrelasLocais.filter((e) => e.aluno_id === alunoAtual?.id).length;
+
 
   useEffect(() => {
     if (!alunoAtual?.id) return;
@@ -671,6 +702,7 @@ export function MobileAppShell({
   }, [metasFamLocais, familiaAtualNome]);
 
   const primeiroNomeAluno = useMemo(() => {
+
     if (!alunoAtual) return "Explorador";
     const base = alunoAtual.nome_preferido || alunoAtual.nome || "Explorador";
     return base.trim().split(/\s+/)[0];
@@ -1973,9 +2005,10 @@ export function MobileAppShell({
               </div>
               <div className="space-y-3 rounded-3xl border border-[#5A94D4]/25 bg-white p-5 shadow-sm">
                 {[
-                  { id: "pai", title: familiaAtualNome, desc: "Filhos, metas em família e rotina em casa" },
+                  { id: "pai", title: familiaAtualNome, desc: "Pai, mãe e responsáveis — metas, laudos e autonomia" },
+                  { id: "cuidador", title: "Cuidador / ATE", desc: "Rotina do dia e recados para os pais" },
                   { id: "professor", title: "Escola / Professor (AEE)", desc: "Lista de alunos, check-in rápido e provas BNCC" },
-                  { id: "aluno", title: `Espaço de ${primeiroNomeAluno}`, desc: "Estrelas, medalhas, jogos e ajudante" },
+                  { id: "aluno", title: `Espaço de ${primeiroNomeAluno}`, desc: "Emoções, montanha, estrelas, jogos e amigo" },
                 ].map((opt) => (
                   <button
                     key={opt.id}
@@ -2016,7 +2049,7 @@ export function MobileAppShell({
           {screen === "app" && (
             <>
               {role === "aluno" && jogoAtivo ? (
-                <MiniJogoMemoria
+                <MotorJogoRouter
                   jogo={jogoAtivo}
                   alunoId={alunoAtual?.id || ""}
                   alunoNome={primeiroNomeAluno}
@@ -2120,43 +2153,14 @@ export function MobileAppShell({
                             {faixaInteressesAluno ? ` • ${faixaInteressesAluno}` : ""}
                           </p>
 
-                          {/* 5 Estrelas visuais + Medalha + Contador de Conquistas */}
-                          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-[#1F3F7A] shadow-2xs">
-                            <div className="flex items-center gap-1">
-                              {[1, 2, 3, 4, 5].map((num) => {
-                                const filled = num <= conquistasAluno.estrelas;
-                                return (
-                                  <Star
-                                    key={num}
-                                    className={`h-4 w-4 transition ${
-                                      filled
-                                        ? "fill-[#E9A80B] text-[#E9A80B] scale-105"
-                                        : "fill-[#EAF2FB] text-[#5A94D4]/40"
-                                    }`}
-                                  />
-                                );
-                              })}
-                              <span className="ml-1 text-[11px] font-extrabold text-[#1F3F7A]">
-                                {conquistasAluno.estrelas}/5
-                              </span>
-                            </div>
-
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF2FB] px-2.5 py-0.5 text-[10px] font-extrabold text-[#1F3F7A]">
-                              <Medal
-                                className="h-3.5 w-3.5"
-                                style={{ color: conquistasAluno.corMedalha }}
-                              />
-                              {conquistasAluno.medalha}
-                            </span>
-                          </div>
-
-                          <div className="mt-1.5 flex items-center justify-between text-[10px] font-semibold text-[#EAF2FB]">
-                            <span className="leading-snug">{conquistasAluno.incentivo}</span>
-                            <span className="ml-2 shrink-0 rounded-full bg-white/20 px-2 py-0.5 font-extrabold text-white">
-                              {conquistasAluno.totalFeitas}{" "}
-                              {conquistasAluno.totalFeitas === 1 ? "conquista" : "conquistas"}
-                            </span>
-                          </div>
+                          {/* Trilha da Montanha direto no topo (detecção automática menino/menina) */}
+                          {alunoAtualEfetivo && (
+                            <AlunoMontanhaTopo
+                              aluno={alunoAtualEfetivo}
+                              estrelasDiarias={estrelasLocais}
+                              trilhaDesbloqueio={trilhaDesbloqueio}
+                            />
+                          )}
                         </div>
                       </header>
 
@@ -2216,10 +2220,12 @@ export function MobileAppShell({
                           </section>
                         )}
 
-                        {alunoTab === "caa" && alunoAtual && (
+                        {alunoTab === "caa" && alunoAtual && Boolean(alunoAtualEfetivo?.caa_ativa_aluno) && (
                           <PranchaCaa
                             alunoId={alunoAtual.id}
                             alunoNome={primeiroNomeAluno}
+                            horarioEscolarInicio={alunoAtualEfetivo?.horario_escolar_inicio || "07:30"}
+                            horarioEscolarFim={alunoAtualEfetivo?.horario_escolar_fim || "12:00"}
                             onAvisoRegistrado={(msg) => notify(msg)}
                           />
                         )}
@@ -2227,77 +2233,49 @@ export function MobileAppShell({
                         {alunoTab === "missoes" && (
                           <>
                             {/* BARRINHA COM OS 3 BOTÕES DA BATERIA */}
-                            <section className="rounded-2xl border border-[#5A94D4]/30 bg-white p-3.5 shadow-2xs">
-                              <div className="mb-2 flex items-center justify-between">
-                                <p className="text-xs font-extrabold text-[#1F3F7A]">
-                                  Como está sua bateria agora?
-                                </p>
-                                <span className="text-[10px] font-bold text-[#5A94D4]">
-                                  Toque para avisar
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-3 gap-2">
-                                {[
-                                  { id: "cheia", label: "Cheia", sub: "Com energia", icon: BatteryCharging, accent: "#5A94D4" },
-                                  { id: "metade", label: "Metade", sub: "Sem pressa", icon: BatteryMedium, accent: "#A99BE8" },
-                                  { id: "baixa", label: "Baixa", sub: "Pausa calma", icon: BatteryLow, accent: "#E9A80B" },
-                                ].map((b) => {
-                                  const Icon = b.icon;
-                                  const selected = bateriaNivel === b.id;
-                                  return (
-                                    <button
-                                      key={b.id}
-                                      type="button"
-                                      onClick={() => handleRegistrarBateria(b.id as "cheia" | "metade" | "baixa")}
-                                      className={`flex cursor-pointer flex-col items-center rounded-xl border-2 px-2 py-2 text-center transition active:scale-95 ${
-                                        selected
-                                          ? "border-[#1F3F7A] bg-[#EAF2FB] shadow-2xs"
-                                          : "border-[#5A94D4]/20 bg-[#EAF2FB]/40 hover:bg-[#EAF2FB]"
-                                      }`}
-                                    >
-                                      <Icon className="h-5 w-5" style={{ color: selected ? "#1F3F7A" : b.accent }} />
-                                      <span className="mt-1 text-xs font-extrabold text-[#1F3F7A]">{b.label}</span>
-                                      <span className="text-[10px] font-medium text-[#1F3F7A]/70">{b.sub}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                              {bateriaFeedback && (
-                                <p className="mt-2.5 rounded-xl border border-[#A99BE8]/40 bg-[#EAF2FB] px-3 py-2 text-[11px] font-bold text-[#1F3F7A]">
-                                  {bateriaFeedback}
-                                </p>
-                              )}
-                            </section>
+                            {/* 1. SUAS EMOÇÕES (EMOJIS DO CELULAR — ITEM 12) */}
+                            {alunoAtualEfetivo && (
+                              <AlunoEmocoesCard
+                                alunoId={alunoAtualEfetivo.id}
+                                alunoNome={primeiroNomeAluno}
+                                onNotify={notify}
+                              />
+                            )}
 
-                            {/* CONVITE DO AJUDANTE (COM BOTÃO DE LEITURA EM VOZ ALTA PT-BR) */}
-                            <section className="rounded-2xl border border-[#A99BE8]/60 bg-white p-4 shadow-2xs">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1F3F7A]">
-                                  <Sparkles className="h-4 w-4 text-[#E9A80B]" />
-                                  <span>Convite do seu Ajudante Vértice</span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    falarTextoPtBr(
-                                      `Oi, ${primeiroNomeAluno}! Que tal 5 minutinhos de brincadeira de ${(alunoAtual?.forcas_hiperfocos && alunoAtual.forcas_hiperfocos[0]) || "descobertas"}? Sem barulho alto e sem pressa!`
-                                    )
-                                  }
-                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#EAF2FB] px-2 py-1 text-[10px] font-extrabold text-[#1F3F7A] hover:bg-[#5A94D4] hover:text-white"
-                                  title="Ouvir em voz alta"
-                                >
-                                  <Volume2 className="h-3.5 w-3.5" />
-                                  Ouvir
-                                </button>
-                              </div>
-                              <p className="mt-1.5 text-xs leading-relaxed text-[#1F3F7A]/85">
-                                Oi, {primeiroNomeAluno}! Que tal 5 minutinhos de brincadeira de{" "}
-                                <strong>
-                                  {(alunoAtual?.forcas_hiperfocos && alunoAtual.forcas_hiperfocos[0]) || "descobertas"}
-                                </strong>
-                                ? Sem barulho alto e sem pressa!
-                              </p>
-                            </section>
+                            {/* 2. AJUDANTE IA (SOMENTE SE AUTORIZADO PELOS PAIS — LGPD ART. 14) */}
+                            {alunoAtualEfetivo && (
+                              <AlunoAmigoVozCard
+                                aluno={alunoAtualEfetivo}
+                                metasAutonomia={metasAutonomia}
+                                metasAluno={metas}
+                                jogoDoDia={jogosLocais.find((j) => j.aluno_id === alunoAtualEfetivo.id) || null}
+                                totalEstrelas={totalEstrelasAlunoAtual}
+                                onAbrirJogoDoDia={(jg) => {
+                                  const match = jogosLocais.find((j) => j.aluno_id === alunoAtualEfetivo.id) || jg;
+                                  setJogoAtivo(match);
+                                }}
+                                onNotify={notify}
+                              />
+                            )}
+
+                            {/* 3. AVENTUREIRO NA MONTANHA + CALENDÁRIO + TRILHA 7 ESTRELAS (ITENS 13-17) */}
+                            {alunoAtualEfetivo && (
+                              <AlunoMontanhaEstrelasCard
+                                aluno={alunoAtualEfetivo}
+                                estrelasDiarias={estrelasLocais}
+                                trilhaDesbloqueio={trilhaDesbloqueio}
+                                onAbrirItemDesbloqueado={(item) => {
+                                  const jgExistente = jogosLocais.find((j) => j.aluno_id === alunoAtualEfetivo.id);
+                                  setJogoAtivo({
+                                    ...(jgExistente || {}),
+                                    id: jgExistente?.id || item.id,
+                                    titulo: item.titulo,
+                                    motor_jogo: item.motor_jogo || 'memoria',
+                                  });
+                                }}
+                                onNotify={notify}
+                              />
+                            )}
 
                             {/* MINHAS MISSÕES DA SEMANA */}
                             <section className="space-y-3">
@@ -2557,7 +2535,7 @@ export function MobileAppShell({
                           </div>
                         )}
 
-                        {alunoTab === "ia" && (
+                        {alunoTab === "ia" && Boolean(alunoAtualEfetivo?.ia_amigo_conversa_ativa) && (
                           <div className="flex h-full min-h-0 flex-col gap-2"><div className="vertice-scroll flex-1 min-h-0 space-y-2.5 overflow-y-auto pr-0.5">
                             <div className="rounded-2xl border border-[#5A94D4]/25 bg-white p-4 shadow-2xs">
                               <p className="text-xs font-extrabold text-[#1F3F7A]">Conversar com seu Ajudante Vértice</p>
@@ -2712,13 +2690,19 @@ export function MobileAppShell({
                       </main>
 
                       {/* BARRA INFERIOR ALUNO: MISSÕES | CAA | JOGOS | AJUDANTE IA */}
-                      <nav className="grid min-h-16 shrink-0 grid-cols-4 border-t border-[#5A94D4]/20 bg-white px-1 pb-[env(safe-area-inset-bottom)]">
+                      <nav className="flex min-h-16 shrink-0 justify-around items-center border-t border-[#5A94D4]/20 bg-white px-1 pb-[env(safe-area-inset-bottom)]">
                         {[
                           { id: "missoes", label: "Missões", icon: Star },
                           { id: "caa", label: "Falar CAA", icon: MessageSquareHeart },
                           { id: "jogos", label: "Jogos", icon: Gamepad2 },
                           { id: "ia", label: "Ajudante", icon: Sparkles },
-                        ].map((tab) => {
+                        ].filter((t) => {
+                              if (t.id === "caa" && !alunoAtualEfetivo?.caa_ativa_aluno) return false;
+                              const lbl = String((t as any).label || "");
+                              const ehAbaIa = t.id === "ia" || t.id === "ajudante" || t.id === "ajuda" || /ajudante|ia\b/i.test(lbl);
+                              if (ehAbaIa && !alunoAtualEfetivo?.ia_amigo_conversa_ativa) return false;
+                              return true;
+                            }).map((tab) => {
                           const Icon = tab.icon;
                           const active = alunoTab === tab.id;
                           return (
@@ -2964,7 +2948,8 @@ export function MobileAppShell({
                                       </div>
 
                                       {/* Atalhos diretos para BNCC/PDF e Apoio IA desse aluno */}
-                                                                            <LaudosMobileCard
+                                                                            
+                            <LaudosMobileCard
                                         mode="professor"
                                         alunoId={al.id}
                                         alunoNome={al.nome}
@@ -3552,7 +3537,19 @@ export function MobileAppShell({
                     </div>
                   )}
 
-                  {/* ==========================================================
+                  {/* VISÃO CUIDADOR / ATE (ROTINA + RECADOS PARA OS PAIS) */}
+                        {role === "cuidador" && (
+                          <CuidadorAteView
+                            userId={userId}
+                            userName={userName}
+                            alunos={alunos}
+                            metasAutonomia={metasAutonomia}
+                            recadosIniciais={recadosCuidador}
+                            onNotify={notify}
+                          />
+                        )}
+
+                        {/* ==========================================================
                       VISÃO 3 — PAIS / FAMÍLIA (IRMÃOS + FOTO + METAS EM FAMÍLIA)
                      ========================================================== */}
                   {role === "pai" && (
@@ -3800,7 +3797,7 @@ export function MobileAppShell({
                                 </span>
                               </div>
                               <p className="mt-0.5 text-[11px] text-[#1F3F7A]/70">
-                                Vivências sugeridas pela profissional. Toque no card para ver a dica sensorial.
+                                Jogos de tabuleiro, receitas fáceis, passeios e vivências em casa. Toque no card para ver a dica sensorial.
                               </p>
 
                               <div className="mt-3 space-y-2">
@@ -4008,6 +4005,44 @@ export function MobileAppShell({
                             </button>
                           
                             {alunoAtual && (
+                              <FamiliaAutonomiaCard
+                                alunoId={alunoAtual.id}
+                                alunoNome={primeiroNomeAluno}
+                                userId={userId}
+                                metasIniciais={metasAutonomia}
+                                onNotify={notify}
+                              />
+                            )}
+                            {alunoAtualEfetivo && (
+                              <FamiliaControlesAlunoCard
+                                aluno={alunoAtualEfetivo}
+                                estrelasDiarias={estrelasLocais}
+                                modo="estrela"
+                                onEstrelaAlterada={(novas) => setEstrelasLocais(novas)}
+                                onAlunoAtualizado={(patch) =>
+                                  setAlunoOverrides((prev) => ({
+                                    ...prev,
+                                    [alunoAtualEfetivo.id]: {
+                                      ...(prev[alunoAtualEfetivo.id] || {}),
+                                      ...patch,
+                                    },
+                                  }))
+                                }
+                                onNotify={notify}
+                              />
+                            )}
+                            {alunoAtual && (
+                              <FamiliaMedicacaoCard
+                                alunoId={alunoAtual.id}
+                                alunoNome={primeiroNomeAluno}
+                                userId={userId}
+                                userName={userName}
+                                medicamentosIniciais={medicamentosAlunos}
+                                relatosIniciais={medicamentosRelatos}
+                                onNotify={notify}
+                              />
+                            )}
+                            {alunoAtual && (
                               <LaudosMobileCard
                                 mode="pai"
                                 alunoId={alunoAtual.id}
@@ -4023,7 +4058,9 @@ export function MobileAppShell({
                                 userId={userId}
                                 alunoId={alunoAtual.id}
                                 alunoNome={primeiroNomeAluno}
+                                userName={userName}
                                 notificacoesIniciais={notificacoesFamilia}
+                                lembretesIniciais={lembretesPush}
                                 metasAluno={metas}
                                 rotinasAluno={rotinasLocais}
                                 onNotify={notify}
@@ -4448,7 +4485,33 @@ export function MobileAppShell({
                         )}
                       
                         {paiTab === "plano" && (
-                          <FamiliaPlanoMobile
+                          <div className="space-y-4">
+                          {alunoAtualEfetivo && (
+                              <FamiliaControlesAlunoCard
+                                aluno={alunoAtualEfetivo}
+                                estrelasDiarias={estrelasLocais}
+                                modo="autorizacoes"
+                                onEstrelaAlterada={(novas) => setEstrelasLocais(novas)}
+                                onAlunoAtualizado={(patch) =>
+                                  setAlunoOverrides((prev) => ({
+                                    ...prev,
+                                    [alunoAtualEfetivo.id]: {
+                                      ...(prev[alunoAtualEfetivo.id] || {}),
+                                      ...patch,
+                                    },
+                                  }))
+                                }
+                                onNotify={notify}
+                              />
+                            )}
+                            <FamiliaDadosResponsavelCard
+                              userId={userId}
+                              userEmail={userEmail}
+                              perfilCompleto={perfilCompleto}
+                              alunoAtual={alunoAtual}
+                              onNotify={notify}
+                            />
+                            <FamiliaPlanoMobile
                             userId={userId}
                             userName={userName}
                             assinaturaFamilia={assinaturaFamilia}
@@ -4459,6 +4522,7 @@ export function MobileAppShell({
                             onAtivarPush={handleAtivarPush}
                             onNotify={notify}
                           />
+                                                  </div>
                         )}
 
                       </main>
@@ -4751,6 +4815,13 @@ export function MobileAppShell({
                                         userName={userName}
                                         ehPlanoGratuitoOuApoio={ehApoioAtual}
                                         bibliotecaJogos={bibliotecaJogos}
+                                        onNotify={notify}
+                                      />
+                                      <TerapeutaTrilhaCard
+                                        alunoId={alunoAtual.id}
+                                        alunoNome={alunoAtual.nome}
+                                        trilhaInicial={trilhaDesbloqueio}
+                                        compacto={true}
                                         onNotify={notify}
                                       />
 

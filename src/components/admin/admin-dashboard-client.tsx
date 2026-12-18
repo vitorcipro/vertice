@@ -165,6 +165,16 @@ export function AdminDashboardClient({
   const [regimeDre, setRegimeDre] = useState<"competencia" | "caixa">("competencia");
   const [toast, setToast] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [mostrarArquivadosPlanos, setMostrarArquivadosPlanos] = useState(false);
+  const [modalNovoPlano, setModalNovoPlano] = useState(false);
+  const [novoPlanoForm, setNovoPlanoForm] = useState({
+    nome: "",
+    valor_mensal_base: "97",
+    licencas_inclusas: "5",
+    valor_licenca_extra: "14.90",
+    dias_trial: "7",
+    visivel_venda: true,
+  });
 
   // Estados reativos
   const [clientes, setClientes] = useState<any[]>(clientesIniciais);
@@ -1102,6 +1112,91 @@ export function AdminDashboardClient({
     notify("Relatório CSV exportado para contabilidade!");
   }
 
+  async function criarNovoPlano(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isSuper || !novoPlanoForm.nome.trim()) return;
+    setSalvando(true);
+    try {
+      const slug = novoPlanoForm.nome
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_|_$/g, "")
+        .slice(0, 32);
+      const codigoAuto = `${slug || "plano"}_${Date.now().toString().slice(-4)}`;
+      const supabase = createVerticeBrowserClient();
+      const { data, error } = await supabase
+        .from("planos_saas")
+        .insert({
+          codigo: codigoAuto,
+          nome: novoPlanoForm.nome.trim(),
+          valor_mensal_base: Number(String(novoPlanoForm.valor_mensal_base).replace(",", ".")) || 0,
+          licencas_inclusas: Number(novoPlanoForm.licencas_inclusas) || 0,
+          valor_licenca_extra: Number(String(novoPlanoForm.valor_licenca_extra).replace(",", ".")) || 0,
+          dias_trial: Number(novoPlanoForm.dias_trial) || 0,
+          visivel_venda: Boolean(novoPlanoForm.visivel_venda),
+          arquivado: false,
+        })
+        .select("*")
+        .single();
+      if (error) {
+        alert("Erro ao criar plano: " + error.message);
+        return;
+      }
+      if (data) setPlanos((prev) => [...prev, data]);
+      setModalNovoPlano(false);
+      setNovoPlanoForm({
+        nome: "",
+        valor_mensal_base: "97",
+        licencas_inclusas: "5",
+        valor_licenca_extra: "14.90",
+        dias_trial: "7",
+        visivel_venda: true,
+      });
+      setToast("Novo plano adicionado ao catálogo!");
+      setTimeout(() => setToast(null), 3500);
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function alternarArquivarPlano(pl: any) {
+    if (!isSuper) return;
+    const novoArq = !Boolean(pl.arquivado);
+    const novaVis = novoArq ? false : pl.visivel_venda;
+    setPlanos((prev) =>
+      prev.map((x) => (x.id === pl.id ? { ...x, arquivado: novoArq, visivel_venda: novaVis } : x))
+    );
+    const supabase = createVerticeBrowserClient();
+    const { error } = await supabase
+      .from("planos_saas")
+      .update({ arquivado: novoArq, visivel_venda: novaVis })
+      .eq("id", pl.id);
+    if (error) {
+      alert("Erro ao arquivar/restaurar plano: " + error.message);
+    } else {
+      setToast(novoArq ? "Plano arquivado e ocultado do catálogo ativo." : "Plano restaurado!");
+      setTimeout(() => setToast(null), 3000);
+    }
+  }
+
+  async function excluirPlano(pl: any) {
+    if (!isSuper) return;
+    if (!confirm(`Excluir permanentemente o plano "${pl.nome}"? Se houver clientes vinculados, prefira Arquivar.`)) {
+      return;
+    }
+    const supabase = createVerticeBrowserClient();
+    const { error } = await supabase.from("planos_saas").delete().eq("id", pl.id);
+    if (error) {
+      alert("Não foi possível excluir (pode haver assinaturas vinculadas). Use 'Arquivar': " + error.message);
+      return;
+    }
+    setPlanos((prev) => prev.filter((x) => x.id !== pl.id));
+    setToast("Plano excluído do catálogo.");
+    setTimeout(() => setToast(null), 3000);
+  }
+
   async function handleSair() {
     const supabase = createVerticeBrowserClient();
     await supabase.auth.signOut();
@@ -1213,6 +1308,15 @@ export function AdminDashboardClient({
                 </button>
               );
             })}
+            <a
+              href="/admin/curadoria-ia"
+              className="mt-2 flex items-center justify-between rounded-r-xl border border-amber-400/35 bg-amber-400/15 py-2.5 pl-5 pr-3 text-left text-xs font-extrabold text-amber-200 transition hover:bg-amber-400/25"
+            >
+              <span>✨ Curadoria IA (RAG)</span>
+              <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-[9px] font-extrabold text-[#1F3F7A]">
+                CNE
+              </span>
+            </a>
           </nav>
         </div>
 
@@ -2204,8 +2308,16 @@ export function AdminDashboardClient({
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="rounded-full bg-[#EAF2FB] px-2.5 py-0.5 text-[10px] font-extrabold text-[#1F3F7A]">
-                          {pl.codigo}
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                            pl.arquivado
+                              ? "bg-slate-200 text-slate-600"
+                              : pl.visivel_venda
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-amber-100 text-amber-900"
+                          }`}
+                        >
+                          {pl.arquivado ? "Arquivado" : pl.visivel_venda ? "Ativo p/ Venda" : "Pausado"}
                         </span>
                         <label className="flex items-center gap-1.5 font-bold">
                           <input
@@ -2337,6 +2449,7 @@ export function AdminDashboardClient({
                             </button>
                           </div>
                         ) : (
+                          <>
                           <button
                             type="button"
                             onClick={() => {
@@ -2347,6 +2460,23 @@ export function AdminDashboardClient({
                           >
                             Editar Plano
                           </button>
+                          <div className="flex gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => alternarArquivarPlano(pl)}
+                              className="flex-1 cursor-pointer rounded-xl border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                            >
+                              {pl.arquivado ? "Restaurar" : "Arquivar"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => excluirPlano(pl)}
+                              className="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                            >
+                              Excluir
+                            </button>
+                          </div>
+                        </>
                         )
                       )}
                     </div>

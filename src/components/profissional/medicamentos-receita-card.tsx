@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { uploadVerticeDocumento } from "@/lib/vertice-storage";
+import { podePrescreverMedicacao } from "@/lib/vertice-conselhos";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface MedicamentoAlunoItem {
@@ -100,8 +101,10 @@ export function MedicamentosReceitaCard({
   medicamentosIniciais,
   usuarioAtualId,
   profissionalAtual,
-  podePrescrever = true,
+  podePrescrever: podePrescreverProp = true,
 }: MedicamentosReceitaCardProps) {
+  const ehMedicoCrm = podePrescreverMedicacao(profissionalAtual?.registro_conselho);
+  const podePrescrever = Boolean(podePrescreverProp) && ehMedicoCrm;
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
 

@@ -56,7 +56,7 @@ function formatarPapelExibicao(papel?: string | null): string {
   if (p === "professor") return "Escola";
   if (p === "aluno") return "Criança";
   if (p === "profissional_apoio") return "Equipe Multidisciplinar";
-  if (p === "profissional" || p === "profissional_responsavel") return "Coordenador(a) do PEI";
+  if (p === "profissional" || p === "profissional_responsavel") return "Profissional Clínico";
   if (p === "adm" || p === "master") return "Coordenação";
   return papel || "Participante";
 }
@@ -309,7 +309,7 @@ export function AdministracaoClient({
             }`}
           >
             <KeyRound className="h-4 w-4" />
-            Convites &amp; Acessos LGPD ({vinculos.length})
+            Convites &amp; Acessos LGPD ({vinculos.filter((v) => alunosMap.has(v.aluno_id)).length})
           </button>
 
           <button
@@ -386,7 +386,7 @@ export function AdministracaoClient({
                   </td>
                 </tr>
               ) : (
-                vinculos.map((v) => {
+                vinculos.filter((v) => alunosMap.has(v.aluno_id)).map((v) => {
                   const aluno = alunosMap.get(v.aluno_id);
                   const revogado = v.ativo === false || v.status_convite === "revogado";
                   return (

@@ -34,6 +34,7 @@ export interface DashboardKpis {
   percentual_progredindo: number;
   divergencias_ativas: number;
   planos_para_validar: number;
+  ptis_clinicos_ativos?: number;
   precisam_atencao: number;
   engajamento_semanal_percentual: number;
   prontos_revisao_bimestral: number;
@@ -199,7 +200,7 @@ const KPI_LABELS: Record<KpiCardKey, string> = {
   progrediram: "Progrediram (%)",
   divergencias: "Apresentaram divergências",
   engajamento: "Engajamento semanal",
-  planos: "Planos para validar",
+  planos: "PTIs Clínicos ativos",
   atencao: "Precisam de atenção",
   revisao: "Prontos para Revisão Bimestral",
 };
@@ -325,6 +326,8 @@ export function DashboardInteractive({
   usuarioEspecialidade = null,
   isPlanoGratuito = false,
 }: DashboardProps) {
+  const [privacidadeEquipeAberta, setPrivacidadeEquipeAberta] = useState(false);
+  const [privacidadeProgressoAberto, setPrivacidadeProgressoAberto] = useState(false);
   const router = useRouter();
 
   // Preferências persistidas no Supabase (preferencias_dashboard)
@@ -661,29 +664,30 @@ export function DashboardInteractive({
     }
 
     if (key === "planos") {
+      const totalPtisAtivos = kpis.ptis_clinicos_ativos ?? kpis.planos_para_validar ?? 0;
       return (
         <Link
           key={key}
-          href="/profissional/fila-validacao"
+          href="/profissional/criancas"
           className={`${cardBaseHover} ring-1 ring-[#50717B]/20 hover:ring-2 hover:ring-[#50717B]`}
           style={{ background: "linear-gradient(135deg, #EAF2F4 0%, #BFD4DA 100%)" }}
         >
           <div className="flex items-center gap-4">
             <span className="text-4xl font-bold tracking-tight text-[#3C5F6E]">
-              {kpis.planos_para_validar}
+              {totalPtisAtivos}
             </span>
             <div>
               <p className="flex items-center gap-1.5 text-sm font-bold text-[#1F3A44]">
-                Planos
+                PTIs Clínicos
                 <KpiInfoBadge
-                  formula="Total de PEIs com status 'em_revisao' ou 'aguardando_validacao'."
-                  periodo="Fila atual em aberto"
-                  tendencia={kpis.planos_para_validar === 0 ? "Em dia" : "Pendente de aprovação"}
+                  formula="Crianças da sua carteira que possuem Plano Terapêutico Individual (PTI Clínico) ativo."
+                  periodo="Carteira clínica atual"
+                  tendencia={`${totalPtisAtivos} de ${kpis.total_alunos} crianças com PTI ativo`}
                 />
                 <ArrowUpRight className="h-3.5 w-3.5 text-[#3C5F6E] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </p>
               <p className="text-xs font-semibold text-[#50717B]">
-                para validar (abrir fila)
+                ativos na carteira ({totalPtisAtivos} de {kpis.total_alunos})
               </p>
             </div>
           </div>
@@ -725,7 +729,7 @@ export function DashboardInteractive({
     return (
       <Link
         key={key}
-        href="/profissional/fila-validacao?filtro=bimestral"
+        href="/profissional/criancas"
         className={`${cardBaseHover} ring-1 ring-[#284C3D]/20 hover:ring-2 hover:ring-[#284C3D]`}
         style={{ background: "linear-gradient(135deg, #E2F4EA 0%, #9FD2B7 100%)" }}
       >
@@ -737,14 +741,14 @@ export function DashboardInteractive({
             <p className="flex items-center gap-1.5 text-sm font-bold text-[#152A21]">
               Estão prontos
               <KpiInfoBadge
-                formula="PEIs marcados como prontos para fechamento/revisão do ciclo de 8–12 semanas."
+                formula="PTIs e acompanhamentos prontos para consolidação/revisão do ciclo bimestral."
                 periodo="Ciclo bimestral vigente"
                 tendencia="Prontos para consolidação"
               />
               <ArrowUpRight className="h-3.5 w-3.5 text-[#284C3D] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
             </p>
             <p className="text-xs font-semibold text-[#284C3D]">
-              Revisão Bimestral (validar)
+              Revisão Bimestral (ver)
             </p>
           </div>
         </div>
@@ -1474,6 +1478,17 @@ export function DashboardInteractive({
                 Ver todas ({students.length}) →
               </Link>
             </div>
+            <button
+              type="button"
+              onClick={() => setPrivacidadeProgressoAberto((v) => !v)}
+              className="mb-3 flex w-full cursor-pointer items-center justify-between rounded-xl border border-slate-300 bg-white/90 px-4 py-2.5 text-left text-xs font-extrabold text-[#1F3F7A] hover:bg-white"
+            >
+              <span>🔒 Modo Privacidade de Consultório — {privacidadeProgressoAberto ? "Ocultar nomes das crianças" : "Clique para exibir a lista de crianças"}</span>
+              <span className="rounded-full bg-[#EAF2FB] px-2.5 py-0.5 text-[10px]">{privacidadeProgressoAberto ? "Minimizar ▲" : "Abrir ▼"}</span>
+            </button>
+            {privacidadeProgressoAberto && (
+              <div>
+
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {students.map((s) => {
@@ -1517,6 +1532,9 @@ export function DashboardInteractive({
                 );
               })}
             </div>
+          
+              </div>
+            )}
           </section>
         </div>
 
@@ -1526,7 +1544,7 @@ export function DashboardInteractive({
             <div className="mb-3 flex items-center justify-center gap-2 text-[#454543]">
               <BrainCircuit className="h-6 w-6 text-[#575755]" />
               <h2 className="text-lg font-semibold">Assistente - IA</h2>
-              <Link href="/profissional/curadoria-ia" className="ml-auto text-[11px] font-bold text-[#1F3F7A] hover:underline">Curadoria →</Link>
+              <span className="ml-auto rounded-full bg-[#EAF2FB] px-2.5 py-0.5 text-[10px] font-bold text-[#1F3F7A]">CNE/CP nº 1/2026</span>
             </div>
 
             <div className="relative mb-2.5">

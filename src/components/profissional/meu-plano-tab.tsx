@@ -458,7 +458,7 @@ export function MeuPlanoTab({
 
           {ehGratuito && (
             <div className="mt-3 rounded-xl border border-[#A99BE8]/55 bg-[#EAF2FB]/65 px-3.5 py-3 text-xs text-[#1F3F7A]">
-              Você está no <strong>Plano Gratuito (R$ 0,00/mês)</strong>: pode consultar fichas, enviar relatos, pareceres, receitas, usar a Agenda e as Bibliotecas em todas as crianças onde foi convidado(a). Nenhuma cobrança é gerada enquanto você não cadastrar uma criança própria como Coordenador(a) do PEI.
+              Você está no <strong>Plano Gratuito (R$ 0,00/mês)</strong>: pode consultar fichas, enviar relatos, pareceres, receitas, usar a Agenda e as Bibliotecas em todas as crianças onde foi convidado(a). Nenhuma cobrança é gerada enquanto você não cadastrar uma criança própria no seu Consultório / Clínica (PTI).
             </div>
           )}
 

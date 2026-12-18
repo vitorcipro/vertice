@@ -17,7 +17,7 @@ import {
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { mensagemErroAuth } from "@/lib/auth-errors";
 
-type PerfilCadastro = "pai" | "professor" | "profissional_apoio" | "profissional";
+type PerfilCadastro = "pai" | "diretor_escola" | "coordenador_escola" | "professor_aee" | "professor" | "apoio_escolar" | "profissional_apoio" | "profissional";
 
 const OPCOES_PERFIL: Array<{
   id: PerfilCadastro;
@@ -34,10 +34,38 @@ const OPCOES_PERFIL: Array<{
     icon: Users,
   },
   {
+    id: "diretor_escola",
+    titulo: "Escola — Diretor(a) Escolar",
+    subtitulo: "Direção da unidade escolar, gestão de turmas, equipe e acompanhamento institucional.",
+    ambiente: "Painel Web Escola + Mobile",
+    icon: GraduationCap,
+  },
+  {
+    id: "coordenador_escola",
+    titulo: "Escola — Coordenador(a) Pedagógico(a)",
+    subtitulo: "Gestão escolar, equipe, Estudo de Caso, PAEE e homologação do PEI.",
+    ambiente: "Painel Web Escola + Mobile",
+    icon: GraduationCap,
+  },
+  {
+    id: "professor_aee",
+    titulo: "Escola — Professor(a) do AEE",
+    subtitulo: "Sala de Recursos: Estudo de Caso, PAEE, programas pré-acadêmicos e PEI.",
+    ambiente: "Painel Web Escola + Mobile",
+    icon: GraduationCap,
+  },
+  {
     id: "professor",
-    titulo: "Professor / Escola (AEE)",
-    subtitulo: "Check-in rápido em sala, Guia AEE/DUA e envio de provas BNCC.",
-    ambiente: "App Mobile",
+    titulo: "Escola — Professor(a)",
+    subtitulo: "Sala comum: co-elaboração do PEI, adaptações BNCC/DUA e check-in diário.",
+    ambiente: "Painel Web Escola + Mobile",
+    icon: GraduationCap,
+  },
+  {
+    id: "apoio_escolar",
+    titulo: "Escola — Profissional de Apoio Escolar (AT)",
+    subtitulo: "Resumo rápido do aluno, execução de programas pré-acadêmicos e diário.",
+    ambiente: "Painel Web Enxuto + Mobile",
     icon: GraduationCap,
   },
   {
@@ -62,7 +90,10 @@ export function CadastroPorPerfil({ codigoInicial = "" }: { codigoInicial?: stri
   // Campos específicos por perfil
   const [telefone, setTelefone] = useState("");
   const [especialidade, setEspecialidade] = useState("");
+  const [conselhoTipo, setConselhoTipo] = useState("ABPp");
   const [registro, setRegistro] = useState("");
+  const [modalidadeAtendimento, setModalidadeAtendimento] = useState("presencial");
+  const [tipoAtendimento, setTipoAtendimento] = useState("particular");
   const [cidade, setCidade] = useState("");
   const [escolaNome, setEscolaNome] = useState("");
   const [codigoConvite, setCodigoConvite] = useState(codigoInicial);
@@ -113,7 +144,14 @@ export function CadastroPorPerfil({ codigoInicial = "" }: { codigoInicial?: stri
             tipo: perfil,
             telefone: telefone.trim() || null,
             especialidade: especialidade.trim() || null,
-            registro_profissional: registro.trim() || null,
+            registro_profissional: registro.trim()
+              ? `${conselhoTipo} ${registro.trim()}`.replace(new RegExp(`^${conselhoTipo}\s+${conselhoTipo}\b`, "i"), conselhoTipo)
+              : null,
+            registro_conselho: registro.trim()
+              ? `${conselhoTipo} ${registro.trim()}`.replace(new RegExp(`^${conselhoTipo}\s+${conselhoTipo}\b`, "i"), conselhoTipo)
+              : null,
+            modalidade_atendimento: modalidadeAtendimento,
+            tipo_atendimento: tipoAtendimento,
             cidade: cidade.trim() || null,
             escola_nome: escolaNome.trim() || null,
           },
@@ -316,6 +354,50 @@ export function CadastroPorPerfil({ codigoInicial = "" }: { codigoInicial?: stri
               className="h-10 w-full rounded-xl border border-[#5A94D4]/35 bg-white px-3 text-xs text-[#1F3F7A]"
             />
           </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[#1F3F7A]">Conselho *</label>
+                <select
+                  value={conselhoTipo}
+                  onChange={(e) => setConselhoTipo(e.target.value)}
+                  className="w-full rounded-xl border border-[#5A94D4]/35 bg-white px-2.5 py-2 text-xs font-bold text-[#1F3F7A]"
+                >
+                  <option value="CRM">CRM (Médico)</option>
+                  <option value="CRP">CRP (Psicólogo)</option>
+                  <option value="CRFa">CRFa (Fono)</option>
+                  <option value="CREFITO">CREFITO (TO/Fisio)</option>
+                  <option value="ABPp">ABPp (Psicoped.)</option>
+                  <option value="Outro">Outro</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[#1F3F7A]">Modalidade</label>
+                <select
+                  value={modalidadeAtendimento}
+                  onChange={(e) => setModalidadeAtendimento(e.target.value)}
+                  className="w-full rounded-xl border border-[#5A94D4]/35 bg-white px-2.5 py-2 text-xs font-bold text-[#1F3F7A]"
+                >
+                  <option value="presencial">Presencial</option>
+                  <option value="online">100% Online</option>
+                  <option value="hibrido">Híbrido</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[#1F3F7A]">Atendimento</label>
+                <select
+                  value={tipoAtendimento}
+                  onChange={(e) => setTipoAtendimento(e.target.value)}
+                  className="w-full rounded-xl border border-[#5A94D4]/35 bg-white px-2.5 py-2 text-xs font-bold text-[#1F3F7A]"
+                >
+                  <option value="particular">Particular</option>
+                  <option value="convenio">Convênio</option>
+                  <option value="ambos">Ambos</option>
+                </select>
+              </div>
+            </div>
+            <p className="rounded-xl bg-[#EAF2FB]/70 px-3 py-1.5 text-[10.5px] text-[#1F3F7A]">
+              <strong>Trava legal:</strong> Receitas Médicas exigem <strong>CRM</strong>; Laudos Diagnósticos exigem <strong>CRM ou CRP</strong>. Demais especialistas atuam com Pareceres, Avaliações e PTI.
+            </p>
         </div>
       )}
 

@@ -36,6 +36,7 @@ export default async function AdministracaoPage({
       .select(
         "id, nome, via_entrada, condicao_hipotese, possui_laudo, progresso_metas_atual, profissional_responsavel_id, arquivado, responsavel_1"
       )
+      .eq("arquivado", false)
       .order("nome", { ascending: true }),
     supabase
       .from("vinculos")
@@ -87,7 +88,7 @@ export default async function AdministracaoPage({
       criadoEmUsuario={user?.created_at || perfilRes.data?.criado_em || null}
       isPlanoGratuito={isPlanoGratuito}
       alunos={alunosRes.data || []}
-      vinculos={vinculosRes.data || []}
+      vinculos={(vinculosRes.data || []).filter((v: any) => (alunosRes.data || []).some((a: any) => a.id === v.aluno_id))}
       logsIa={logsRes.data || []}
       licencaStatus={licData}
       planosSaas={planosRes.data || []}

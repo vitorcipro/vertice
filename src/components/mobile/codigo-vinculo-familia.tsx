@@ -66,7 +66,7 @@ export function CodigoVinculoFamilia({
     if (!alunoId) return;
     const supabase = createVerticeBrowserClient();
     const [profsRes, codsRes, solicRes] = await Promise.all([
-      supabase.rpc("listar_profissionais_responsaveis"),
+      supabase.rpc("vertice_listar_profissionais_catalogo"),
       supabase
         .from("codigos_vinculo_familia")
         .select("id, codigo, expira_em, usado_em")
@@ -333,7 +333,7 @@ export function CodigoVinculoFamilia({
 
           <div>
             <label className="mb-1 block text-[10px] font-extrabold uppercase text-[#5A94D4]">
-              Escolher Profissional Responsável
+              Escolher Profissional Clínico
             </label>
             <select
               value={profSelecionadaId}

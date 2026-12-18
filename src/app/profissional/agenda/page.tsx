@@ -17,7 +17,8 @@ export default async function AgendaPage() {
     supabase
       .from("alunos")
       .select("id, nome, condicao_hipotese, responsavel_1, responsavel_2")
-      .order("nome", { ascending: true }),
+      .eq("arquivado", false)
+        .order("nome", { ascending: true }),
   ]);
 
   return (

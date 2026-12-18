@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { uploadVerticeDocumento } from "@/lib/vertice-storage";
+import { podeEmitirLaudoDiagnostico } from "@/lib/vertice-conselhos";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface LaudoAlunoItem {
@@ -82,8 +83,10 @@ export function LaudosMedicosCard({
   laudosIniciais,
   usuarioAtualId,
   profissionalAtual,
-  podeAnexar = true,
+  podeAnexar: podeAnexarProp = true,
 }: LaudosMedicosCardProps) {
+  const podeEmitirConselho = podeEmitirLaudoDiagnostico(profissionalAtual?.registro_conselho);
+  const podeAnexar = Boolean(podeAnexarProp) && podeEmitirConselho;
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const ehMedico = usuarioEhMedico(profissionalAtual);

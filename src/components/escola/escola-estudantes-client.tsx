@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Search, ArrowRight, ShieldCheck, Users, Layers, Lock } from "lucide-react";
+import { Search, ArrowRight, ShieldCheck, Users, Layers, Lock, Plus } from "lucide-react";
 import { EscolaEquipeClient } from "@/components/escola/escola-equipe-client";
+import { ModalCadastrarEstudanteEscola } from "@/components/escola/modal-cadastrar-estudante-escola";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface EscolaEstudantesProps {
@@ -44,6 +45,7 @@ export function EscolaEstudantesClient({
   const [abaPrincipal, setAbaPrincipal] = useState<"estudantes" | "turmas" | "equipe">(
     isGestor ? abaInicial : "estudantes"
   );
+  const [modalNovoEstudante, setModalNovoEstudante] = useState(false);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<"todos" | "sem_laudo" | "com_laudo" | "pei_pendente">("todos");
 
@@ -69,7 +71,7 @@ export function EscolaEstudantesClient({
     <div className="mx-auto max-w-[1400px] space-y-5 text-xs">
       {/* Abas unificadas APENAS para Diretor / Coordenador */}
       {isGestor ? (
-        <div className="flex flex-wrap gap-1.5 border-b border-slate-300">
+        <div className="flex flex-wrap items-end gap-1.5 border-b border-slate-300">
           <button
             type="button"
             onClick={() => setAbaPrincipal("estudantes")}
@@ -117,6 +119,15 @@ export function EscolaEstudantesClient({
           >
             <Lock className="h-3.5 w-3.5" />
             4. Disciplinas
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setModalNovoEstudante(true)}
+            className="ml-auto mb-1.5 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#1B3A36] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:opacity-95 transition"
+          >
+            <Plus className="h-3.5 w-3.5 text-emerald-300" />
+            Cadastrar Estudante
           </button>
         </div>
       ) : (
@@ -292,6 +303,15 @@ export function EscolaEstudantesClient({
           abaForcada="convites"
         />
       )}
+    
+      <ModalCadastrarEstudanteEscola
+        open={modalNovoEstudante}
+        onClose={() => setModalNovoEstudante(false)}
+        userId={userId}
+        perfil={perfil}
+        isGestor={isGestor}
+        turmas={turmasIniciais}
+      />
     </div>
   );
 }

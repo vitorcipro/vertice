@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { nomePapelLegivel } from "@/lib/vertice-auth-helpers";
+import { ModalCadastrarEstudanteEscola } from "@/components/escola/modal-cadastrar-estudante-escola";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface EscolaDashboardProps {
@@ -361,132 +362,14 @@ export function EscolaDashboardClient({
       </section>
 
       {/* Modal Cadastrar Estudante (apenas Diretor / Coordenador) */}
-      {isGestor && modalNovoEstudante && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 text-xs shadow-2xl">
-            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-base font-extrabold text-[#1B3A36]">
-                  Cadastrar Estudante na Escola
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Garantia de matrícula e Estudo de Caso imediato, com ou sem laudo médico (NT MEC nº 04/2014).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalNovoEstudante(false)}
-                className="cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCadastrarEstudante} className="space-y-3">
-              <div>
-                <label className="mb-1 block font-bold text-slate-700">Nome Completo do Estudante *</label>
-                <input
-                  required
-                  value={form.nome}
-                  onChange={(e) => setForm({ ...form, nome: e.target.value })}
-                  placeholder="Ex.: Gabriel Henrique Souza"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block font-bold text-slate-700">Turma / Ano *</label>
-                  <input
-                    required
-                    value={form.ano_escolar}
-                    onChange={(e) => setForm({ ...form, ano_escolar: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-bold text-slate-700">Responsável</label>
-                  <input
-                    value={form.responsavel_1}
-                    onChange={(e) => setForm({ ...form, responsavel_1: e.target.value })}
-                    placeholder="Ex.: Fernanda Souza"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-bold text-slate-700">Parentesco</label>
-                  <select
-                    value={form.responsavel_1_parentesco}
-                    onChange={(e) =>
-                      setForm({ ...form, responsavel_1_parentesco: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 font-semibold"
-                  >
-                    <option value="Mãe">Mãe</option>
-                    <option value="Pai">Pai</option>
-                    <option value="Avó / Avô">Avó / Avô</option>
-                    <option value="Responsável Legal">Responsável Legal</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block font-bold text-slate-700">
-                  Hipótese Pedagógica / Perfil Observado (opcional)
-                </label>
-                <input
-                  value={form.condicao_hipotese}
-                  onChange={(e) => setForm({ ...form, condicao_hipotese: e.target.value })}
-                  placeholder="Ex.: TEA suporte nível 1, Dislexia, Altas Habilidades ou Em investigação"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                />
-              </div>
-
-              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5">
-                <span className="font-bold text-[#1B3A36]">
-                  Família já apresentou laudo médico/clínico?
-                </span>
-                <input
-                  type="checkbox"
-                  checked={form.possui_laudo}
-                  onChange={(e) => setForm({ ...form, possui_laudo: e.target.checked })}
-                  className="h-4 w-4 accent-[#1B3A36]"
-                />
-              </label>
-
-              <div>
-                <label className="mb-1 block font-bold text-slate-700">
-                  Observação inicial para o Estudo de Caso
-                </label>
-                <textarea
-                  rows={2}
-                  value={form.observacao_inicial}
-                  onChange={(e) => setForm({ ...form, observacao_inicial: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalNovoEstudante(false)}
-                  className="cursor-pointer rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={salvando}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#1B3A36] px-5 py-2 font-extrabold text-white"
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
-                  {salvando ? "Criando Pasta..." : "Salvar & Abrir Pasta"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ModalCadastrarEstudanteEscola
+        open={modalNovoEstudante}
+        onClose={() => setModalNovoEstudante(false)}
+        userId={userId}
+        perfil={perfil}
+        isGestor={isGestor}
+        onCreated={(_id, nome) => setToast("Estudante " + nome + " cadastrado com sucesso!")}
+      />
     </div>
   );
 }

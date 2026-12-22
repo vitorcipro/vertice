@@ -9,12 +9,9 @@ export const metadata: Metadata = {
 
 export default function PaginaLogin() {
   return (
-    <Screen
-      title="Entrar"
-      description=""
-    >
+    <Screen title="Entrar" description="">
       <div className="mb-4 flex justify-center">
-      <VerticeLogo variant="plain" size="lg" withSlogan className="mb-4" />
+        <VerticeLogo variant="plain" size="lg" withSlogan className="mb-4" />
       </div>
       <LoginForm />
     </Screen>

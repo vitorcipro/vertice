@@ -73,6 +73,7 @@ export function EscolaEquipeClient({
   const escolaId = perfil?.escola_id || "22222222-2222-2222-2222-222222222201";
   const userTipo = perfil?.tipo || "professor";
   const podeGerir = ["master", "adm", "diretor_escola", "coordenador_escola"].includes(userTipo);
+  const isDiretorOuMaster = ["master", "adm", "diretor_escola"].includes(userTipo);
 
   const [abaLocal, setAba] = useState<"turmas" | "convites">(abaForcada || "turmas");
   const aba = abaForcada || abaLocal;
@@ -87,9 +88,10 @@ export function EscolaEquipeClient({
 
   // Alocação de Professor em Turma
   const [membros, setMembros] = useState<any[]>(membrosIniciais);
+  const docentesAlocaveis = useMemo(() => membros.filter((m) => m.ativo !== false && ["professor", "professor_aee"].includes(String(m.tipo_base || "").toLowerCase())), [membros]);
   const [alocacoes, setAlocacoes] = useState<any[]>(alocacoesIniciais);
   const [alocTurmaId, setAlocTurmaId] = useState(turmasIniciais[0]?.id || "");
-  const [alocMembroId, setAlocMembroId] = useState(membrosIniciais[0]?.id || "");
+  const [alocMembroId, setAlocMembroId] = useState(() => (membrosIniciais || []).find((m) => m.ativo !== false && ["professor", "professor_aee"].includes(String(m.tipo_base || "").toLowerCase()))?.id || "");
   const [alocDisciplina, setAlocDisciplina] = useState("Polivalente (Sala)");
 
   // Alocação de Estudantes (lista escalável com busca e filtro)
@@ -201,7 +203,7 @@ export function EscolaEquipeClient({
   async function alocarProfessorTurma(e: React.FormEvent) {
     e.preventDefault();
     if (!alocTurmaId || !podeGerir) return;
-    const membro = membros.find((m) => m.id === alocMembroId);
+    const membro = docentesAlocaveis.find((m) => m.id === alocMembroId);
     if (!membro) {
       alert("Cadastre um professor na aba Equipe & Convites primeiro.");
       return;
@@ -303,6 +305,14 @@ export function EscolaEquipeClient({
   async function adicionarMembroEquipe(e: React.FormEvent) {
     e.preventDefault();
     if (!novoMembroForm.nome.trim() || !podeGerir) return;
+    if (!novoMembroForm.email.trim() || !novoMembroForm.email.includes("@")) {
+      alert("Informe um e-mail institucional valido para enviar o convite a este membro.");
+      return;
+    }
+    if (novoMembroForm.tipo_base === "diretor_escola" && !isDiretorOuMaster) {
+      alert("Apenas a Direcao Escolar pode cadastrar ou convidar outro Diretor(a).");
+      return;
+    }
     setSalvando(true);
     try {
       const supabase = createVerticeBrowserClient();
@@ -315,7 +325,7 @@ export function EscolaEquipeClient({
           telefone: novoMembroForm.telefone.trim(),
           funcao_titulo: novoMembroForm.funcao_titulo,
           tipo_base: novoMembroForm.tipo_base,
-          ativo: true,
+          ativo: false,
         })
         .select("*")
         .single();
@@ -563,7 +573,8 @@ export function EscolaEquipeClient({
                   onChange={(e) => setAlocMembroId(e.target.value)}
                   className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold"
                 >
-                  {membros.map((m) => (
+                  <option value="">Selecionar professor(a)...</option>
+                  {docentesAlocaveis.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.nome} ({m.funcao_titulo})
                     </option>
@@ -928,7 +939,7 @@ export function EscolaEquipeClient({
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold"
                   >
                     <option value="pai">Família / Responsável (30 dias grátis no App Família)</option>
-                    <option value="diretor_escola">Diretor(a) Escolar</option>
+                    {isDiretorOuMaster && <option value="diretor_escola">Diretor(a) Escolar</option>}
                     <option value="coordenador_escola">Coordenador(a) Pedagógico(a)</option>
                     <option value="professor_aee">Professor(a) do AEE (Sala de Recursos)</option>
                     <option value="professor">Professor(a)</option>
@@ -1129,9 +1140,10 @@ export function EscolaEquipeClient({
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="email"
+                  required
                   value={novoMembroForm.email}
                   onChange={(e) => setNovoMembroForm({ ...novoMembroForm, email: e.target.value })}
-                  placeholder="E-mail institucional"
+                  placeholder="E-mail institucional *"
                   className="rounded-xl border border-slate-200 px-3 py-2"
                 />
                 <input
@@ -1158,7 +1170,7 @@ export function EscolaEquipeClient({
                   }}
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold"
                 >
-                  <option value="Diretor(a) Escolar">Diretor(a) Escolar</option>
+                  {isDiretorOuMaster && <option value="Diretor(a) Escolar">Diretor(a) Escolar</option>}
                   <option value="Coordenador(a) Pedagógico(a)">Coordenador(a) Pedagógico(a)</option>
                   <option value="Professor(a) do AEE">Professor(a) do AEE</option>
                   <option value="Professor(a)">Professor(a)</option>

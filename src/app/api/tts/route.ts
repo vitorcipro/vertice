@@ -20,6 +20,12 @@ function limparTextoParaFala(raw: string): string {
     .replace(/\\n/g, "\n")
     .replace(/[*#_`>~]/g, "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\bex\.\s*:/gi, "por exemplo: ")
+    .replace(/\bex\s*:/gi, "por exemplo: ")
+    .replace(/\bex\.\s+/gi, "por exemplo, ")
+    .replace(/\bEX\b/g, "exemplo")
+    .replace(/\bobs\.\s*:/gi, "observação: ")
+    .replace(/\bp\/\s*/gi, "para ")
     .replace(/\n+/g, ". ")
     .replace(/\s+/g, " ")
     .replace(/\.\s*\./g, ".")
@@ -77,24 +83,20 @@ function salvarNoCache(key: string, bytes: Uint8Array, contentType: string) {
   TTS_CACHE.set(key, { bytes, contentType, ts: Date.now() });
 }
 
-function dormir(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: "GEMINI_API_KEY ausente." }, { status: 500 });
-    }
-
     const body = await request.json().catch(() => ({}));
     const rawText = String(body?.text || "").slice(0, 1600);
     const style = String(body?.style || "padrao");
     const cleanText = limparTextoParaFala(rawText);
 
     if (!cleanText) {
-      return NextResponse.json({ error: "Texto vazio." }, { status: 400 });
+      return NextResponse.json({ fallback: "browser", reason: "empty" }, { status: 200 });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ fallback: "browser", reason: "no_key" }, { status: 200 });
     }
 
     const voiceName = String(body?.voice || "Aoede");
@@ -113,22 +115,24 @@ export async function POST(request: Request) {
 
     const prompt =
       style === "caa"
-        ? `Fale em português brasileiro de forma muito clara, calma, gentil e natural, sem pressa: ${cleanText}`
-        : `Leia o texto a seguir em português brasileiro com uma voz calorosa, acolhedora, calma e expressiva, como uma educadora gentil falando com uma criança, respeitando pausas naturais: ${cleanText}`;
+        ? `Fale em português brasileiro de forma bem pausada, calma, gentil e clara, sem pressa: ${cleanText}`
+        : `Leia o texto a seguir em português brasileiro com ritmo mais lento, voz calorosa, acolhedora e pausas naturais entre frases, como uma educadora gentil falando com uma criança: ${cleanText}`;
 
     const ai = new GoogleGenAI({ apiKey });
     const modelName = "gemini-2.5-flash-preview-tts";
 
     let audioBase64 = "";
     let audioMime = "audio/L16;codec=pcm;rate=24000";
-    let lastErr: unknown = null;
 
-    for (let tentativa = 0; tentativa < 2; tentativa++) {
+    try {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 7000);
       try {
         const res = await ai.models.generateContent({
           model: modelName,
           contents: [{ parts: [{ text: prompt }] }],
           config: {
+            abortSignal: ac.signal,
             responseModalities: ["AUDIO"],
             speechConfig: {
               voiceConfig: {
@@ -148,21 +152,15 @@ export async function POST(request: Request) {
             break;
           }
         }
-        if (audioBase64) break;
-      } catch (err) {
-        lastErr = err;
-        if (tentativa === 0) {
-          await dormir(1200);
-        }
+      } finally {
+        clearTimeout(timer);
       }
+    } catch {
+      return NextResponse.json({ fallback: "browser", text: cleanText }, { status: 200 });
     }
 
     if (!audioBase64) {
-      console.error("Falha Gemini TTS (model=%s):", modelName, lastErr);
-      return NextResponse.json(
-        { error: "Voz neural temporariamente indisponível." },
-        { status: 503 }
-      );
+      return NextResponse.json({ fallback: "browser", text: cleanText }, { status: 200 });
     }
 
     const rawBytes = Buffer.from(audioBase64, "base64");
@@ -198,8 +196,7 @@ export async function POST(request: Request) {
         "X-TTS-Source": "gemini",
       },
     });
-  } catch (err) {
-    console.error("Erro em /api/tts:", err);
-    return NextResponse.json({ error: "Erro ao gerar áudio." }, { status: 500 });
+  } catch {
+    return NextResponse.json({ fallback: "browser" }, { status: 200 });
   }
 }

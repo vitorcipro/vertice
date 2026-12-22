@@ -68,6 +68,11 @@ export function EscolaCalendarioClient({
   async function criarEvento(e: React.FormEvent) {
     e.preventDefault();
     if (!podeGerirCalendario || !form.titulo.trim() || !form.data_evento) return;
+    const hojeCalIso = new Date().toISOString().slice(0, 10);
+    if (form.data_evento < hojeCalIso) {
+      alert("Selecione a data de hoje ou uma data futura para publicar no calendario escolar.");
+      return;
+    }
     setSalvando(true);
     try {
       const supabase = createVerticeBrowserClient();
@@ -84,7 +89,7 @@ export function EscolaCalendarioClient({
       });
 
       if (error || !data?.ok) {
-        alert(error?.message || data?.error || "Não foi possível salvar o evento.");
+        alert("Não foi possível publicar o evento agora. Verifique os dados e tente novamente.");
         return;
       }
 
@@ -203,6 +208,7 @@ export function EscolaCalendarioClient({
                     <input
                       required
                       type="date"
+                      min={new Date().toISOString().slice(0, 10)}
                       value={form.data_evento}
                       onChange={(e) => setForm({ ...form, data_evento: e.target.value })}
                       className="w-full rounded-xl border border-slate-200 px-2.5 py-2"

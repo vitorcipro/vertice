@@ -3,6 +3,10 @@ import { connection } from "next/server";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { PastaEstudanteTabs } from "@/components/escola/pasta-estudante-tabs";
 import { ehGestorEscola, obterTurmasPermitidasDocente } from "@/lib/escola-access";
+import {
+  sanitizarAlunoParaEscola,
+  ehRegistroPrivadoFamilia,
+} from "@/lib/vertice-aluno-sanitize";
 
 export default async function PastaEstudantePage({
   params,
@@ -92,20 +96,37 @@ export default async function PastaEstudantePage({
     notFound();
   }
 
-  // Guard server-side: professor/AEE/apoio só abre pasta de estudante alocado às suas turmas
   const userTipo = perfilRes.data?.tipo || "professor";
-  if (!ehGestorEscola(userTipo)) {
+  const isGestor = ehGestorEscola(userTipo);
+
+  // Guard server-side: professor/AEE/apoio só abre pasta de estudante alocado às suas turmas
+  if (!isGestor) {
     const alunoTurma = alunoRes.data.turma_id ? String(alunoRes.data.turma_id) : "";
     if (!alunoTurma || !turmasPermitidas.includes(alunoTurma)) {
       redirect("/escola/estudantes");
     }
   }
 
+  const laudosAutorizados = laudosRes.data || [];
+  const escolaIdAl = alunoRes.data.escola_id || perfilRes.data?.escola_id || "22222222-2222-2222-2222-222222222201";
+  const { data: escolaMod } = await supabase.from("escolas_instituicoes").select("modulo_pei_ativo").eq("id", escolaIdAl).maybeSingle();
+  const moduloPeiHabilitado = escolaMod?.modulo_pei_ativo !== false;
+
+  // Projeção LGPD server-side: ZERO PIN, ZERO código do aluno, ZERO medicação/diagnóstico sem liberação
+  const alunoSanitizado = sanitizarAlunoParaEscola(alunoRes.data, {
+    modo: "pasta_web",
+    ehGestor: isGestor,
+    temLaudoLiberado: laudosAutorizados.length > 0,
+  });
+
+  // Escola NUNCA recebe relatos privados enviados pela família para a profissional
+  const registrosEscolares = (atasRes.data || []).filter((r) => !ehRegistroPrivadoFamilia(r));
+
   return (
     <PastaEstudanteTabs
       userId={user.id}
       perfil={perfilRes.data}
-      aluno={alunoRes.data}
+      aluno={alunoSanitizado}
       estudoInicial={estudoRes.data || null}
       paeeInicial={paeeRes.data || null}
       peiInicial={peiRes.data || null}
@@ -114,8 +135,9 @@ export default async function PastaEstudantePage({
       metasIniciais={metasRes.data || []}
       bnccIniciais={bnccRes.data || []}
       pareceresClinicos={pareceresRes.data || []}
-      laudosAutorizados={laudosRes.data || []}
-      registrosIniciais={atasRes.data || []}
+      laudosAutorizados={laudosAutorizados}
+      registrosIniciais={registrosEscolares}
+      moduloPeiHabilitado={moduloPeiHabilitado}
     />
   );
 }

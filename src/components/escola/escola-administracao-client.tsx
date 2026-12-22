@@ -13,6 +13,10 @@ import {
   DollarSign,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
+import { EscolaModulosConsumoCard } from "@/components/escola/escola-modulos-consumo-card";
+import { EscolaDocumentacaoLegalCard } from "@/components/escola/escola-documentacao-legal-card";
+import { EscolaFinanceiroFamiliasPanel } from "@/components/escola/escola-financeiro-familias-panel";
+import { resolverModulosEscola } from "@/lib/escola-modulos";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface EscolaAdminProps {
@@ -71,6 +75,7 @@ export function EscolaAdministracaoClient({
   const escolaId = escolaInicial?.id || perfil?.escola_id || "22222222-2222-2222-2222-222222222201";
 
   const [aba, setAba] = useState<"dados" | "diretrizes" | "financeiro">("dados");
+  const modulosEscola = resolverModulosEscola(escolaInicial);
   const [subFinanceiro, setSubFinanceiro] = useState<"vertice" | "familias">("vertice");
   const [salvando, setSalvando] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -224,6 +229,7 @@ export function EscolaAdministracaoClient({
 
       {/* ABA 1: DADOS DA ESCOLA */}
       {aba === "dados" && (
+        <div className="space-y-5">
         <form
           onSubmit={salvarDadosEscola}
           className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs"
@@ -353,6 +359,8 @@ export function EscolaAdministracaoClient({
             )}
           </div>
         </form>
+        <EscolaDocumentacaoLegalCard escolaId={escolaId} escolaInicial={escolaInicial} userTipo={userTipo} />
+        </div>
       )}
 
       {/* ABA 2: DIRETRIZES & LEIS VÉRTICE */}
@@ -406,7 +414,7 @@ export function EscolaAdministracaoClient({
               <Receipt className="h-3.5 w-3.5" />
               Seu Plano Vértice
             </button>
-            <button
+            {modulosEscola.moduloParticularAtivo && (<button
               type="button"
               onClick={() => setSubFinanceiro("familias")}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 font-extrabold transition ${
@@ -417,45 +425,12 @@ export function EscolaAdministracaoClient({
             >
               <Wallet className="h-3.5 w-3.5" />
               Mensalidades e Alunos ({cobrancasFam.length})
-            </button>
+            </button>)}
           </div>
 
           {subFinanceiro === "vertice" && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xs">
-                  <p className="text-[10.5px] font-bold uppercase text-slate-400">Plano Contratado</p>
-                  <p className="mt-1 text-lg font-extrabold text-[#1B3A36]">
-                    {planoEscola?.nome || "Plano Escola Institucional"}
-                  </p>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Equipe escolar ilimitada (Direção, Coordenação, AEE, Professores e Apoio)
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                  <p className="text-[10.5px] font-bold uppercase text-slate-400">
-                    Estudantes Inclusivos Ativos
-                  </p>
-                  <p className="mt-1 text-2xl font-extrabold text-[#1F3F7A]">
-                    {alunos.length} / {licencasInclusas}
-                  </p>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Adicional por estudante extra: R$ {valorExtra.toFixed(2).replace(".", ",")}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                  <p className="text-[10.5px] font-bold uppercase text-slate-400">
-                    Mensalidade Vértice → Escola
-                  </p>
-                  <p className="mt-1 text-2xl font-extrabold text-emerald-800">
-                    R$ {totalEstimadoVertice.toFixed(2).replace(".", ",")}
-                  </p>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Vencimento todo dia {escolaInicial?.dia_vencimento || 10}
-                  </p>
-                </div>
-              </div>
-
+              <EscolaModulosConsumoCard escola={escolaInicial} alunos={alunos} />
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3">
                 <h3 className="text-sm font-extrabold text-[#1B3A36]">
                   Histórico de Faturas (Vértice → Escola)
@@ -494,195 +469,16 @@ export function EscolaAdministracaoClient({
             </div>
           )}
 
-          {subFinanceiro === "familias" && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-2xs">
-                  <p className="text-[10.5px] font-bold uppercase text-slate-400">
-                    Recebido das Famílias
-                  </p>
-                  <p className="mt-1 text-2xl font-extrabold text-emerald-700">
-                    R$ {totalPagoFam.toFixed(2).replace(".", ",")}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-2xs">
-                  <p className="text-[10.5px] font-bold uppercase text-slate-400">
-                    Em Aberto / Pendente
-                  </p>
-                  <p className="mt-1 text-2xl font-extrabold text-amber-800">
-                    R$ {totalPendFam.toFixed(2).replace(".", ",")}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-                  <p className="text-[10.5px] font-bold uppercase text-slate-400">Nota Legal (LBI)</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-                    A escola não pode cobrar taxa extra obrigatória por deficiência. Use esta aba apenas para gestão opcional de repasse do App Família.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-                {podeEditar && (
-                  <form
-                    onSubmit={lancarCobrancaFamilia}
-                    className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs"
-                  >
-                    <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1B3A36]">
-                      <Plus className="h-4 w-4 text-[#2D6A4F]" />
-                      Lançar Cobrança / Repasse p/ Família
-                    </h3>
-
-                    <div>
-                      <label className="mb-1 block font-bold text-slate-700">Estudante / Família *</label>
-                      <select
-                        required
-                        value={novaCob.aluno_id}
-                        onChange={(e) => setNovaCob({ ...novaCob, aluno_id: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold"
-                      >
-                        {alunos.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.nome} — {a.responsavel_1 || "Família"}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="mb-1 block font-bold text-slate-700">Competência</label>
-                        <input
-                          value={novaCob.competencia}
-                          onChange={(e) => setNovaCob({ ...novaCob, competencia: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block font-bold text-slate-700">Valor (R$)</label>
-                        <input
-                          value={novaCob.valor}
-                          onChange={(e) => setNovaCob({ ...novaCob, valor: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block font-bold text-slate-700">Vencimento</label>
-                      <input
-                        type="date"
-                        value={novaCob.vencimento}
-                        onChange={(e) => setNovaCob({ ...novaCob, vencimento: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block font-bold text-slate-700">Descrição</label>
-                      <input
-                        value={novaCob.descricao}
-                        onChange={(e) => setNovaCob({ ...novaCob, descricao: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={salvando}
-                      className="w-full cursor-pointer rounded-xl bg-[#1B3A36] py-2.5 font-extrabold text-white"
-                    >
-                      {salvando ? "Lançando..." : "Registrar Cobrança"}
-                    </button>
-                  </form>
-                )}
-
-                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-2 space-y-3">
-                  <h3 className="text-sm font-extrabold text-[#1B3A36]">
-                    Lançamentos Escola → Famílias ({cobrancasFam.length})
-                  </h3>
-                  <div className="overflow-x-auto rounded-xl border border-slate-200">
-                    <table className="w-full text-left">
-                      <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
-                        <tr>
-                          <th className="px-3.5 py-2.5">Estudante / Família</th>
-                          <th className="px-3.5 py-2.5">Comp.</th>
-                          <th className="px-3.5 py-2.5">Valor</th>
-                          <th className="px-3.5 py-2.5">Status</th>
-                          {podeEditar && <th className="px-3.5 py-2.5 text-right">Baixa</th>}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {cobrancasFam.length === 0 ? (
-                          <tr>
-                            <td colSpan={5} className="px-3.5 py-6 text-center text-slate-400">
-                              Nenhuma cobrança lançada para famílias.
-                            </td>
-                          </tr>
-                        ) : (
-                          cobrancasFam.map((c) => {
-                            const al = alunoMap.get(c.aluno_id);
-                            return (
-                              <tr key={c.id} className="hover:bg-slate-50/70">
-                                <td className="px-3.5 py-2.5">
-                                  <p className="font-extrabold text-[#1B3A36]">
-                                    {al?.nome || "Estudante"}
-                                  </p>
-                                  <p className="text-[10.5px] text-slate-500">
-                                    {c.responsavel_nome}
-                                    {al?.responsavel_1_parentesco
-                                      ? ` (${al.responsavel_1_parentesco})`
-                                      : ""}
-                                  </p>
-                                </td>
-                                <td className="px-3.5 py-2.5 font-semibold">{c.competencia}</td>
-                                <td className="px-3.5 py-2.5 font-extrabold text-[#1B3A36]">
-                                  R$ {Number(c.valor || 0).toFixed(2).replace(".", ",")}
-                                </td>
-                                <td className="px-3.5 py-2.5">
-                                  <span
-                                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
-                                      c.status === "pago"
-                                        ? "bg-emerald-100 text-emerald-800"
-                                        : c.status === "isento"
-                                        ? "bg-slate-200 text-slate-700"
-                                        : "bg-amber-100 text-amber-900"
-                                    }`}
-                                  >
-                                    {c.status}
-                                  </span>
-                                </td>
-                                {podeEditar && (
-                                  <td className="px-3.5 py-2.5 text-right space-x-1">
-                                    {c.status !== "pago" && (
-                                      <button
-                                        type="button"
-                                        onClick={() => atualizarStatusCobrancaFam(c.id, "pago")}
-                                        className="cursor-pointer rounded-lg bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white"
-                                      >
-                                        Marcar Pago
-                                      </button>
-                                    )}
-                                    {c.status !== "isento" && (
-                                      <button
-                                        type="button"
-                                        onClick={() => atualizarStatusCobrancaFam(c.id, "isento")}
-                                        className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600"
-                                      >
-                                        Isentar
-                                      </button>
-                                    )}
-                                  </td>
-                                )}
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              </div>
-            </div>
+          {modulosEscola.moduloParticularAtivo && subFinanceiro === "familias" && (
+            <EscolaFinanceiroFamiliasPanel
+              escolaId={escolaId}
+              escola={escolaInicial}
+              userId={perfil?.id || ""}
+              userName={perfil?.nome_completo || "Secretaria Escolar"}
+              podeEditar={podeEditar}
+              alunos={alunos}
+              cobrancasIniciais={cobrancasFam}
+            />
           )}
         </div>
       )}

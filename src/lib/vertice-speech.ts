@@ -19,6 +19,12 @@ function limparParaFala(texto: string): string {
     .replace(/[*#_`>~]/g, "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/\bex\.\s*:/gi, "por exemplo: ")
+    .replace(/\bex\s*:/gi, "por exemplo: ")
+    .replace(/\bex\.\s+/gi, "por exemplo, ")
+    .replace(/\bEX\b/g, "exemplo")
+    .replace(/\bobs\.\s*:/gi, "observação: ")
+    .replace(/\bp\/\s*/gi, "para ")
     .replace(/\n+/g, ". ")
     .replace(/\s+/g, " ")
     .replace(/\.\s*\./g, ".")
@@ -74,7 +80,7 @@ function falarFallbackNavegador(clean: string, opts?: FalarOpcoes) {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(clean);
     utter.lang = "pt-BR";
-    utter.rate = 1.0;
+    utter.rate = 0.88;
     utter.pitch = 1.0;
 
     const best = escolherMelhorVozNavegador();
@@ -125,7 +131,8 @@ export async function falarTextoPtBr(
 
       if (mySeq !== currentSeq) return;
 
-      if (!res.ok) {
+      const ctype = (res.headers.get("content-type") || "").toLowerCase();
+      if (!res.ok || !ctype.includes("audio")) {
         falarFallbackNavegador(clean, opts);
         return;
       }
@@ -140,6 +147,7 @@ export async function falarTextoPtBr(
     if (mySeq !== currentSeq) return;
 
     const audio = new Audio(blobUrl);
+    audio.playbackRate = 0.94;
     currentAudio = audio;
     audio.onplay = () => opts?.onStart?.();
     audio.onended = () => {

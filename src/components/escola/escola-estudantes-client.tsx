@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { EscolaEquipeClient } from "@/components/escola/escola-equipe-client";
 import { EscolaTurmasCapacidadePanel } from "@/components/escola/escola-turmas-capacidade-panel";
+import { EscolaDisciplinasGradeClient } from "@/components/escola/escola-disciplinas-grade-client";
 import { ModalCadastrarEstudanteEscola } from "@/components/escola/modal-cadastrar-estudante-escola";
 import { formatarNomeProprioPtBr } from "@/lib/vertice-name-format";
 
@@ -26,7 +27,7 @@ interface EscolaEstudantesProps {
   userId: string;
   perfil: any;
   isGestor: boolean;
-  abaInicial?: "estudantes" | "turmas" | "equipe";
+  abaInicial?: "estudantes" | "turmas" | "equipe" | "disciplinas";
   minhasTurmasNomes?: string[];
   alunos: any[];
   estudosCaso: any[];
@@ -41,6 +42,10 @@ interface EscolaEstudantesProps {
   membrosIniciais?: any[];
   perfisCustomIniciais?: any[];
   convitesIniciais?: any[];
+  escolaConfig?: any;
+  turmaDisciplinasIniciais?: any[];
+  gradeHorariaInicial?: any[];
+  salasIniciais?: any[];
 }
 
 interface MetricaEvolucao {
@@ -134,8 +139,12 @@ export function EscolaEstudantesClient({
   membrosIniciais = [],
   perfisCustomIniciais = [],
   convitesIniciais = [],
+  escolaConfig = null,
+  turmaDisciplinasIniciais = [],
+  gradeHorariaInicial = [],
+  salasIniciais = [],
 }: EscolaEstudantesProps) {
-  const [abaPrincipal, setAbaPrincipal] = useState<"estudantes" | "turmas" | "equipe">(
+  const [abaPrincipal, setAbaPrincipal] = useState<"estudantes" | "turmas" | "equipe" | "disciplinas">(
     isGestor ? abaInicial : "estudantes"
   );
   const [modalNovoEstudante, setModalNovoEstudante] = useState(false);
@@ -260,12 +269,11 @@ export function EscolaEstudantesClient({
 
           <button
             type="button"
-            disabled
-            title="Módulo de grade de disciplinas estará disponível na versão 2.0"
-            className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-t-xl border border-transparent bg-slate-200/50 px-4 py-2.5 font-bold text-slate-400"
+            onClick={() => setAbaPrincipal("disciplinas")}
+            className={"inline-flex cursor-pointer items-center gap-1.5 rounded-t-xl border border-b-0 px-4 py-2.5 font-extrabold transition " + (abaPrincipal === "disciplinas" ? "border-slate-300 bg-white text-[#1B3A36] shadow-2xs" : "border-transparent bg-slate-200/75 text-slate-600 hover:bg-white/70")}
           >
-            <Lock className="h-3.5 w-3.5" />
-            4. Disciplinas
+            <BookOpen className="h-3.5 w-3.5 text-[#2D6A4F]" />
+            4. Disciplinas &amp; Grade ({disciplinasIniciais.length})
           </button>
 
           <button
@@ -538,6 +546,21 @@ export function EscolaEstudantesClient({
           membrosIniciais={membrosIniciais}
           perfisCustomIniciais={perfisCustomIniciais}
           abaForcada="convites"
+        />
+      )}
+
+      {/* ABA 4: DISCIPLINAS, PROFESSORES POR MATERIA & GRADE HORARIA */}
+      {isGestor && abaPrincipal === "disciplinas" && (
+        <EscolaDisciplinasGradeClient
+          escolaId={perfil?.escola_id || "22222222-2222-2222-2222-222222222201"}
+          escolaConfig={escolaConfig}
+          turmas={turmasIniciais}
+          membros={membrosIniciais}
+          disciplinasIniciais={disciplinasIniciais}
+          turmaDisciplinasIniciais={turmaDisciplinasIniciais}
+          gradeHorariaInicial={gradeHorariaInicial}
+          salasIniciais={salasIniciais}
+          podeGerir={isGestor}
         />
       )}
 

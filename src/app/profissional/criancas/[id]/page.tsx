@@ -1,3 +1,4 @@
+import { sanitizarAlunoParaProfissional } from "@/lib/vertice-aluno-sanitize";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
@@ -161,7 +162,7 @@ export default async function PerfilCriancaPage({
   return (
     <PerfilCriancaClient
         trilhaDesbloqueio={trilhaWebRows || []}
-      aluno={aluno}
+      aluno={sanitizarAlunoParaProfissional(aluno)}
       planoAtual={planoRes.data}
       metas={metasRes.data || []}
       relatos={relatosRes.data || []}

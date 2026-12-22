@@ -1,4 +1,5 @@
 "use client";
+import { MetasFamiliaClinicaCard } from "@/components/profissional/metas-familia-clinica-card";
 import { TerapeutaTrilhaCard } from "@/components/mobile/terapeuta-trilha-card";
 
 import { useState } from "react";
@@ -2275,6 +2276,10 @@ export function PerfilCriancaClient({
           trilhaInicial={trilhaDesbloqueio}
         />
       </div>
-</div>
+
+      {aluno?.id && (
+        <MetasFamiliaClinicaCard alunoId={aluno.id} alunoNome={aluno.nome} />
+      )}
+    </div>
   );
 }

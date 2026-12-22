@@ -24,7 +24,7 @@ const DIFERENCAS = [
 ];
 
 export function MiniJogo7Erros({
-  titulo = "Desafio dos 7 Erros",
+  titulo = "Desafio das 7 Diferenças",
   alunoId,
   alunoNome,
   onClose,
@@ -48,7 +48,7 @@ export function MiniJogo7Erros({
           ator_nome: alunoNome,
           ambiente: "casa",
           tipo_evento: "jogo_concluido",
-          descricao: `Completou "${titulo}" (7 Erros) com atenção.`,
+          descricao: `Completou "${titulo}" (7 Diferenças) com atenção.`,
         });
       }
       onCompleted?.();

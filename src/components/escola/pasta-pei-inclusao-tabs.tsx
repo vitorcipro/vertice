@@ -230,7 +230,7 @@ export function PastaPeiInclusaoTabs({
         },
         { onConflict: "aluno_id" }
       );
-      if (error) alert(error.message);
+      if (error) alert("Não foi possível salvar agora. Verifique os campos e tente novamente.");
       else notify("Matriz de papéis (P/I) salva no Resumo Rápido!");
     } finally {
       setSalvando(false);
@@ -305,6 +305,11 @@ export function PastaPeiInclusaoTabs({
         status: "ativo",
         ...peiForm,
       };
+      const estavaHomologado = Boolean(peiInicial?.validado_coordenacao_em);
+      if (estavaHomologado) {
+        payload.validado_coordenacao_em = null;
+        payload.validado_coordenacao_nome = null;
+      }
       if (peiInicial?.id) {
         const { error } = await supabase
           .from("planos_aprendizado")
@@ -321,7 +326,7 @@ export function PastaPeiInclusaoTabs({
           return;
         }
       }
-      notify("PEI salvo e atualizado continuamente!");
+      notify(estavaHomologado ? "PEI atualizado! Como houve alteracao, sera necessaria nova homologacao da Coordenacao." : "PEI salvo e atualizado continuamente!");
       router.refresh();
     } finally {
       setSalvando(false);
@@ -376,6 +381,20 @@ export function PastaPeiInclusaoTabs({
       patch.validado_aee_em = agora;
       patch.validado_aee_nome = nome;
     } else {
+      const temConteudoPei = Boolean(
+        String(peiForm.objetivos_curto_prazo || "").trim() ||
+        String(peiForm.objetivos_medio_prazo || "").trim() ||
+        String(peiForm.objetivos_longo_prazo || "").trim() ||
+        String(peiForm.diretrizes_adaptacao_curricular || "").trim()
+      );
+      if (!estudoInicial) {
+        alert("Preencha e salve o Estudo de Caso antes de homologar o PEI.");
+        return;
+      }
+      if (!temConteudoPei) {
+        alert("Não é possível homologar um PEI em branco. Preencha os objetivos e diretrizes pedagógicas primeiro.");
+        return;
+      }
       patch.validado_coordenacao_em = agora;
       patch.validado_coordenacao_nome = nome;
     }
@@ -402,7 +421,7 @@ export function PastaPeiInclusaoTabs({
         progresso_percentual: 0,
         ativa: true,
       });
-      if (error) alert(error.message);
+      if (error) alert("Não foi possível salvar agora. Verifique os campos e tente novamente.");
       else {
         setNovaMetaHab("");
         setNovaMetaAtiv("");
@@ -430,7 +449,7 @@ export function PastaPeiInclusaoTabs({
         criado_por: userId,
         criado_por_nome: perfil?.nome_completo || "Professor(a) AEE",
       });
-      if (error) alert(error.message);
+      if (error) alert("Não foi possível salvar agora. Verifique os campos e tente novamente.");
       else {
         setNovoProgTitulo("");
         setNovoProgHab("");
@@ -493,11 +512,11 @@ export function PastaPeiInclusaoTabs({
         titulo: bnccForm.titulo.trim(),
         objetivo_pedagogico: bnccForm.objetivo_pedagogico.trim() || "Participação e acesso curricular (DUA)",
         notas_adaptacao_ia: iaSugestaoBncc || bnccForm.conteudo_original.trim() || null,
-        status_auditoria: isCoord ? "aprovado" : "pendente",
+        status_auditoria: isCoord ? "adequada" : "pendente_revisao",
         validado_coordenacao_em: isCoord ? new Date().toISOString() : null,
         validado_coordenacao_por: isCoord ? userId : null,
       });
-      if (error) alert(error.message);
+      if (error) alert("Não foi possível salvar agora. Verifique os campos e tente novamente.");
       else {
         setBnccForm({ materia: "Língua Portuguesa", titulo: "", objetivo_pedagogico: "", conteudo_original: "" });
         setIaSugestaoBncc("");
@@ -519,7 +538,7 @@ export function PastaPeiInclusaoTabs({
     const { error } = await supabase
       .from("atividades_bncc")
       .update({
-        status_auditoria: "aprovado",
+        status_auditoria: "adequada",
         validado_coordenacao_em: new Date().toISOString(),
         validado_coordenacao_por: userId,
       })
@@ -543,7 +562,7 @@ export function PastaPeiInclusaoTabs({
         descricao: novoRegistroTexto.trim(),
         sentimento: "positivo",
       });
-      if (error) alert(error.message);
+      if (error) alert("Não foi possível salvar agora. Verifique os campos e tente novamente.");
       else {
         setNovoRegistroTexto("");
         notify("Registro pedagógico / ata salvo na linha do tempo!");

@@ -144,7 +144,7 @@ function obterTrilhaEfetiva(trilhaDesbloqueio: any[], alunoId?: string): any[] {
       estrelas_necessarias: 28,
       tipo: "jogo",
       motor_jogo: "sete_erros",
-      titulo: "Desafio dos 7 Erros",
+      titulo: "Desafio das 7 Diferenças",
       descricao: "Compare as cenas e encontre as diferenças no seu ritmo.",
     },
   ];

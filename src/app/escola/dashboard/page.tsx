@@ -24,7 +24,7 @@ export default async function EscolaDashboardPage() {
       supabase
         .from("alunos")
         .select(
-          "id, nome, ano_escolar, turma_id, escola, condicao_hipotese, possui_laudo, progresso_metas_atual, responsavel_1, responsavel_1_parentesco, foto_url, ra_matricula, precisa_pei"
+          "id, nome, ano_escolar, turma_id, escola_id, escola, condicao_hipotese, possui_laudo, progresso_metas_atual, responsavel_1, responsavel_1_parentesco, foto_url, ra_matricula, precisa_pei"
         )
         .eq("arquivado", false)
         .order("nome", { ascending: true }),
@@ -44,8 +44,10 @@ export default async function EscolaDashboardPage() {
 
   const userTipo = perfilRes.data?.tipo || "professor";
   const isGestor = ehGestorEscola(userTipo);
+  const escolaIdDash = perfilRes.data?.escola_id || null;
+  const alunosDaEscolaDash = escolaIdDash ? (alunosRes.data || []).filter((a: any) => String(a.escola_id || "") === String(escolaIdDash)) : (alunosRes.data || []);
   const alunosVisiveis = filtrarAlunosVisiveisEscola(
-    alunosRes.data || [],
+    alunosDaEscolaDash,
     userTipo,
     turmasPermitidas
   );

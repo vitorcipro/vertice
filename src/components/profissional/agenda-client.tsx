@@ -81,7 +81,7 @@ export function AgendaClient({
   const [form, setForm] = useState({
     titulo: "",
     subtitulo: "",
-    aluno_id: alunos[0]?.id || "",
+    aluno_id: "",
     data: hojeIso,
     hora_inicio: "14:00",
     hora_fim: "15:00",
@@ -175,7 +175,8 @@ export function AgendaClient({
       ...prev,
       titulo: "",
       subtitulo: "",
-      data: dataPre || diaSelecionado || hojeIso,
+      aluno_id: "",
+      data: (dataPre && dataPre >= hojeIso ? dataPre : diaSelecionado && diaSelecionado >= hojeIso ? diaSelecionado : hojeIso),
     }));
     setModalAberto(true);
   }
@@ -183,6 +184,14 @@ export function AgendaClient({
   async function handleCriar(e: React.FormEvent) {
     e.preventDefault();
     if (!form.titulo.trim() || !form.data) return;
+    if (form.data < hojeIso) {
+      alert("Escolha a data de hoje ou uma data futura para agendar o compromisso.");
+      return;
+    }
+    if (form.hora_inicio && form.hora_fim && form.hora_fim <= form.hora_inicio) {
+      alert("O horario de termino deve ser posterior ao horario de inicio.");
+      return;
+    }
     setSalvando(true);
     try {
       const supabase = createVerticeBrowserClient();
@@ -600,6 +609,7 @@ export function AgendaClient({
                   <input
                     required
                     type="date"
+                    min={hojeIso}
                     value={form.data}
                     onChange={(e) => setForm({ ...form, data: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 px-2.5 py-2"

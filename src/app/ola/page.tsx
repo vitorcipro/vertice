@@ -9,6 +9,7 @@ import {
   LogOut,
   PlusCircle,
   GraduationCap,
+  BookOpenCheck,
 } from "lucide-react";
 import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { VerticeLogo } from "@/components/vertice-logo";
@@ -24,6 +25,7 @@ import {
   nomePapelLegivel,
 } from "@/lib/vertice-auth-helpers";
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 export default async function PaginaOla() {
   await connection();
   const supabase = await createVerticeServerClient();
@@ -43,19 +45,24 @@ export default async function PaginaOla() {
     redirect("/admin");
   }
 
-  const [{ data: perfil }, { count: qtdAlunos }] = await Promise.all([
+  const [{ data: perfil }, { data: vinculos }, { data: alunosVisiveis }] = await Promise.all([
     supabase
       .from("perfis_usuarios")
       .select("id, nome_completo, tipo, especialidade, lgpd_aceite_versao, lgpd_aceite_em, precisa_trocar_senha")
       .eq("id", user.id)
       .maybeSingle(),
     supabase
+      .from("vinculos_acesso")
+      .select("aluno_id")
+      .eq("usuario_id", user.id)
+      .eq("ativo", true),
+    supabase
       .from("alunos")
-      .select("id", { count: "exact", head: true })
+      .select("id, escola_id, precisa_pei")
       .eq("arquivado", false),
   ]);
 
-  const tipo = perfil?.tipo || (user.user_metadata?.tipo as string | undefined) || "pai";
+  const tipo = String(perfil?.tipo || (user.user_metadata?.tipo as string | undefined) || "pai").toLowerCase();
   const nomeBruto =
     (perfil?.nome_completo && !perfil.nome_completo.includes("@") ? perfil.nome_completo : "") ||
     (typeof user.user_metadata?.nome_completo === "string" &&
@@ -87,7 +94,31 @@ export default async function PaginaOla() {
   const podePainelWeb = ehAcessoPainelWeb(tipo);
   const isMaster = tipo === "master" || tipo === "adm";
   const isFamilia = tipo === "pai";
-  const totalAlunos = qtdAlunos || 0;
+  const isAluno = tipo === "aluno";
+
+  const linkedIds = new Set((vinculos || []).map((v: any) => String(v.aluno_id || "")));
+  const listaAlunos = alunosVisiveis || [];
+  const meusAlunos =
+    linkedIds.size > 0
+      ? listaAlunos.filter((a: any) => linkedIds.has(String(a.id)))
+      : listaAlunos;
+
+  const totalAlunos = meusAlunos.length;
+  const temAlunoComPei = meusAlunos.some((a: any) => Boolean(a.precisa_pei));
+  const temAlunoEscolar = meusAlunos.some((a: any) => Boolean(a.escola_id));
+
+  // ROTEAMENTO INTELIGENTE:
+  // Aluno regular (precisa_pei = false) vai DIRETO para o Portal Escolar Web (/portal-aluno),
+  // sem ver Lumi, emoções nem App Inclusivo!
+  if (isAluno && !temAlunoComPei) {
+    redirect("/portal-aluno");
+  }
+
+  // Responsável exclusivamente de aluno(s) regular(es) (sem nenhum filho com PEI)
+  // também vai direto para o Portal Escolar Web (/portal-aluno).
+  if (isFamilia && totalAlunos > 0 && temAlunoEscolar && !temAlunoComPei) {
+    redirect("/portal-aluno");
+  }
 
   async function sairAction() {
     "use server";
@@ -144,13 +175,22 @@ export default async function PaginaOla() {
                 Abrir Painel do Profissional
               </Link>
               {isMaster && (
-                <Link
-                  href="/escola/dashboard"
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#1B3A36] text-xs font-extrabold text-white transition hover:opacity-95"
-                >
-                  <GraduationCap className="h-4 w-4 text-emerald-300" />
-                  Abrir Painel da Escola (Master)
-                </Link>
+                <>
+                  <Link
+                    href="/escola/dashboard"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#1B3A36] text-xs font-extrabold text-white transition hover:opacity-95"
+                  >
+                    <GraduationCap className="h-4 w-4 text-emerald-300" />
+                    Abrir Painel da Escola (Master)
+                  </Link>
+                  <Link
+                    href="/portal-aluno"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 text-xs font-extrabold text-[#1B3A36] transition hover:bg-white"
+                  >
+                    <BookOpenCheck className="h-4 w-4 text-emerald-700" />
+                    Preview Portal do Aluno &amp; Responsável
+                  </Link>
+                </>
               )}
               <Link
                 href="/mobile"
@@ -179,12 +219,21 @@ export default async function PaginaOla() {
             </>
           ) : (
             <>
+              {temAlunoEscolar && (
+                <Link
+                  href="/portal-aluno"
+                  className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#1B3A36] text-sm font-extrabold text-white shadow-sm transition hover:opacity-95"
+                >
+                  <GraduationCap className="h-4 w-4 text-emerald-300" />
+                  Abrir Portal Escolar (Boletim, Grade &amp; Secretaria)
+                </Link>
+              )}
               <Link
                 href="/mobile"
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#1F3F7A] text-sm font-extrabold text-white shadow-sm transition hover:opacity-95"
               >
                 <Smartphone className="h-4 w-4" />
-                Entrar no meu App Vértice
+                Entrar no meu App Vértice (PEI / Inclusivo)
               </Link>
               {isFamilia && (
                 <Link

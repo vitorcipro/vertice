@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Lock, Mail, Smile, Delete, ArrowLeft, Sparkles } from "lucide-react";
+import { Eye, EyeOff, Lock, IdCard, Smile, Delete, ArrowLeft, Sparkles } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import {
   FIGURAS_SENHA_ALUNO,
@@ -19,15 +18,14 @@ interface AlunoLookup {
 }
 
 export function LoginForm() {
-  const router = useRouter();
-  const [aba, setAba] = useState<"email" | "aluno">("email");
+  const [aba, setAba] = useState<"principal" | "aluno_pei">("principal");
 
-  // Login tradicional (Adultos / E-mail)
-  const [email, setEmail] = useState("");
+  // Login Unificado (E-mail, RA ou CPF + Senha)
+  const [identificador, setIdentificador] = useState("");
   const [password, setPassword] = useState("");
   const [mostrarSenha, setMostrarSenha] = useState(false);
 
-  // Login próprio do Aluno (Apelido + Figuras / PIN / Senha)
+  // Login lúdico do Aluno PEI (Apelido + Figuras / PIN / Senha) — 100% preservado
   const [apelidoAluno, setApelidoAluno] = useState("");
   const [alunoInfo, setAlunoInfo] = useState<AlunoLookup | null>(null);
   const [figurasSelecionadas, setFigurasSelecionadas] = useState<string[]>([]);
@@ -36,31 +34,105 @@ export function LoginForm() {
   const [mostrarSenhaAluno, setMostrarSenhaAluno] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [loadingGoogle, setLoadingGoogle] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  async function handleLoginEmail(e: React.FormEvent) {
+  async function handleLoginUnificado(e: React.FormEvent) {
     e.preventDefault();
+    const idLimpo = identificador.trim();
+    if (!idLimpo || !password) {
+      setErro("Informe seu e-mail, RA ou CPF e a sua senha.");
+      return;
+    }
+
     setErro(null);
     setLoading(true);
 
     try {
+      let emailFinal = idLimpo.toLowerCase();
+      const usouRaOuCpf = !idLimpo.includes("@");
+
+      // Se digitou RA (ex.: CHI-2026-0005/SP) ou CPF (ex.: 555.666.777-88), resolve o e-mail
+      if (usouRaOuCpf) {
+        const res = await fetch("/api/portal-aluno/resolver-login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ identificador: idLimpo }),
+        });
+        const resolved = await res.json().catch(() => ({}));
+        if (!res.ok || !resolved?.ok || !resolved?.email) {
+          setErro(
+            resolved?.erro ||
+              "RA ou CPF não encontrado. Confira os dados ou entre com seu e-mail."
+          );
+          setLoading(false);
+          return;
+        }
+        emailFinal = String(resolved.email).toLowerCase();
+      }
+
       const supabase = createVerticeBrowserClient();
       const { error } = await supabase.auth.signInWithPassword({
-        email: email.trim().toLowerCase(),
+        email: emailFinal,
         password,
       });
 
       if (error) {
-        setErro("E-mail ou senha incorretos. Confira seus dados e tente novamente.");
+        if (usouRaOuCpf) {
+          const failRes = await fetch("/api/portal-aluno/resolver-login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ identificador: idLimpo, registrarFalha: true }),
+          });
+          const failData = await failRes.json().catch(() => ({}));
+          setErro(failData?.erro || "Senha incorreta. Confira seus dados e tente novamente.");
+        } else {
+          setErro("E-mail ou senha incorretos. Confira seus dados e tente novamente.");
+        }
         setLoading(false);
         return;
       }
 
-      router.push("/ola");
-      router.refresh();
+      if (usouRaOuCpf) {
+        fetch("/api/portal-aluno/resolver-login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ identificador: idLimpo, limparFalhas: true }),
+        }).catch(() => {});
+      }
+
+      // Navegação completa garante envio imediato dos cookies novos de sessão ao middleware/SSR
+      window.location.assign("/ola");
     } catch {
       setErro("Não foi possível conectar agora. Tente novamente.");
       setLoading(false);
+    }
+  }
+
+  async function handleLoginGoogle() {
+    setErro(null);
+    setLoadingGoogle(true);
+    try {
+      const supabase = createVerticeBrowserClient();
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=/ola`,
+          queryParams: {
+            access_type: "offline",
+            prompt: "select_account",
+          },
+        },
+      });
+      if (error) {
+        setErro(
+          "Login com Google ainda não está habilitado no servidor de autenticação. Verifique o provedor Google no Supabase Auth."
+        );
+        setLoadingGoogle(false);
+      }
+    } catch {
+      setErro("Não foi possível iniciar o login com Google agora.");
+      setLoadingGoogle(false);
     }
   }
 
@@ -79,7 +151,7 @@ export function LoginForm() {
 
       if (error || !data?.existe) {
         setErro(
-          "Não encontramos esse apelido de aluno. Exemplos de teste: lucas, julio, roberta, alberto, antonio, leticia ou miguel."
+          "Não encontramos esse apelido de acesso visual. Se você usa RA escolar, entre pela aba 'Entrar (E-mail / RA / CPF)'."
         );
         setLoading(false);
         return;
@@ -142,8 +214,7 @@ export function LoginForm() {
         return;
       }
 
-      router.push("/ola");
-      router.refresh();
+      window.location.assign("/ola");
     } catch {
       setErro("Não foi possível entrar agora. Tente novamente.");
       setLoading(false);
@@ -163,32 +234,32 @@ export function LoginForm() {
         <button
           type="button"
           onClick={() => {
-            setAba("email");
+            setAba("principal");
             setErro(null);
           }}
           className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
-            aba === "email"
+            aba === "principal"
               ? "bg-[#1F3F7A] text-white shadow-xs"
               : "text-[#1F3F7A]/75 hover:bg-white/70"
           }`}
         >
-          <Mail className="h-3.5 w-3.5" />
-          E-mail e Senha
+          <IdCard className="h-3.5 w-3.5" />
+          E-mail, RA ou CPF
         </button>
         <button
           type="button"
           onClick={() => {
-            setAba("aluno");
+            setAba("aluno_pei");
             setErro(null);
           }}
           className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
-            aba === "aluno"
+            aba === "aluno_pei"
               ? "bg-[#5A94D4] text-white shadow-xs"
               : "text-[#1F3F7A]/75 hover:bg-white/70"
           }`}
         >
           <Smile className="h-3.5 w-3.5" />
-          Sou Aluno
+          Acesso Figuras / PIN
         </button>
       </div>
 
@@ -202,73 +273,108 @@ export function LoginForm() {
       )}
 
       {/* ====================================================================
-          ABA 1: E-MAIL E SENHA (PROFISSIONAL, PAIS, PROFESSOR OU ALUNO)
+          ABA 1: LOGIN UNIFICADO (ESCOLA, CLÍNICA, RESPONSÁVEL OU ESTUDANTE)
          ==================================================================== */}
-      {aba === "email" && (
-        <form onSubmit={handleLoginEmail} className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="vertice-email" className="block text-xs font-bold text-[#1F3F7A]">
-              E-mail
-            </label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#5A94D4]" />
-              <input
-                id="vertice-email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="seu.email@exemplo.com"
-                className="h-11 w-full rounded-xl border border-[#5A94D4]/35 bg-white pr-3.5 pl-10 text-sm text-[#1F3F7A] outline-none transition focus:border-[#1F3F7A] focus:ring-2 focus:ring-[#5A94D4]/25"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="vertice-password" className="block text-xs font-bold text-[#1F3F7A]">
-                Senha
+      {aba === "principal" && (
+        <div className="space-y-4">
+          <form onSubmit={handleLoginUnificado} className="space-y-3.5">
+            <div className="space-y-1.5">
+              <label htmlFor="vertice-identificador" className="block text-xs font-bold text-[#1F3F7A]">
+                E-mail, RA (Estudante) ou CPF (Responsável)
               </label>
-              <Link
-                href="/recuperar-senha"
-                className="text-xs font-semibold text-[#5A94D4] hover:underline"
-              >
-                Esqueci minha senha
-              </Link>
+              <div className="relative">
+                <IdCard className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#5A94D4]" />
+                <input
+                  id="vertice-identificador"
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={identificador}
+                  onChange={(e) => setIdentificador(e.target.value)}
+                  placeholder="seu.email@exemplo.com, RA ou CPF"
+                  className="h-11 w-full rounded-xl border border-[#5A94D4]/35 bg-white pr-3.5 pl-10 text-sm text-[#1F3F7A] outline-none transition focus:border-[#1F3F7A] focus:ring-2 focus:ring-[#5A94D4]/25"
+                />
+              </div>
             </div>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#5A94D4]" />
-              <input
-                id="vertice-password"
-                type={mostrarSenha ? "text" : "password"}
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="h-11 w-full rounded-xl border border-[#5A94D4]/35 bg-white pr-11 pl-10 text-sm text-[#1F3F7A] outline-none transition focus:border-[#1F3F7A] focus:ring-2 focus:ring-[#5A94D4]/25"
-              />
-              {/* Olhinho 100% controlado: previne blur/submit e alterna quantas vezes clicar */}
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setMostrarSenha((prev) => !prev)}
-                className="absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-[#1F3F7A]/70 transition hover:bg-[#EAF2FB] hover:text-[#1F3F7A]"
-              >
-                {mostrarSenha ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="vertice-password" className="block text-xs font-bold text-[#1F3F7A]">
+                  Senha
+                </label>
+                <Link
+                  href="/recuperar-senha"
+                  className="text-xs font-semibold text-[#5A94D4] hover:underline"
+                >
+                  Esqueci minha senha
+                </Link>
+              </div>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#5A94D4]" />
+                <input
+                  id="vertice-password"
+                  type={mostrarSenha ? "text" : "password"}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="h-11 w-full rounded-xl border border-[#5A94D4]/35 bg-white pr-11 pl-10 text-sm text-[#1F3F7A] outline-none transition focus:border-[#1F3F7A] focus:ring-2 focus:ring-[#5A94D4]/25"
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setMostrarSenha((prev) => !prev)}
+                  className="absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-[#1F3F7A]/70 transition hover:bg-[#EAF2FB] hover:text-[#1F3F7A]"
+                >
+                  {mostrarSenha ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
+
+            <button
+              type="submit"
+              disabled={loading || loadingGoogle}
+              className="h-11 w-full cursor-pointer rounded-xl bg-[#1F3F7A] text-sm font-extrabold text-white shadow-xs transition hover:opacity-95 disabled:opacity-60"
+            >
+              {loading ? "Entrando..." : "Entrar no Vértice"}
+            </button>
+          </form>
+
+          {/* Divisor + Botão Oficial Google (Login / Cadastro) */}
+          <div className="relative flex items-center py-0.5">
+            <div className="flex-grow border-t border-slate-200" />
+            <span className="mx-3 shrink-0 text-[11px] font-bold text-slate-400">ou</span>
+            <div className="flex-grow border-t border-slate-200" />
           </div>
 
           <button
-            type="submit"
-            disabled={loading}
-            className="h-11 w-full cursor-pointer rounded-xl bg-[#1F3F7A] text-sm font-extrabold text-white shadow-xs transition hover:opacity-95 disabled:opacity-60"
+            type="button"
+            disabled={loading || loadingGoogle}
+            onClick={handleLoginGoogle}
+            className="flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-60"
           >
-            {loading ? "Entrando..." : "Entrar no Vértice"}
+            <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+              />
+            </svg>
+            {loadingGoogle ? "Conectando com Google..." : "Continuar com conta Google"}
           </button>
 
           <div className="flex items-center justify-between pt-1 text-xs">
@@ -279,21 +385,21 @@ export function LoginForm() {
               Tenho um código de convite
             </Link>
           </div>
-        </form>
+        </div>
       )}
 
       {/* ====================================================================
-          ABA 2: LOGIN PRÓPRIO DO ALUNO (APELIDO + FIGURAS / PIN / SENHA)
+          ABA 2: LOGIN LÚDICO DO ALUNO PEI (APELIDO + FIGURAS / PIN / SENHA)
          ==================================================================== */}
-      {aba === "aluno" && !alunoInfo && (
+      {aba === "aluno_pei" && !alunoInfo && (
         <form onSubmit={handleBuscarAluno} className="space-y-4">
           <div className="rounded-2xl border border-[#A99BE8]/50 bg-[#EAF2FB]/60 p-3.5 text-xs text-[#1F3F7A]">
             <p className="flex items-center gap-1.5 font-extrabold">
               <Sparkles className="h-4 w-4 text-[#E9A80B]" />
-              Espaço Próprio do Aluno
+              Espaço Inclusivo do Aluno (Figuras / PIN)
             </p>
             <p className="mt-1 text-[11px] text-[#1F3F7A]/80">
-              Digite seu apelido Vértice para entrar com suas figuras, PIN ou senha escolhida!
+              Digite seu apelido Vértice para entrar com suas figuras secretas, PIN ou senha escolhida!
             </p>
           </div>
 
@@ -324,7 +430,7 @@ export function LoginForm() {
         </form>
       )}
 
-      {aba === "aluno" && alunoInfo && (
+      {aba === "aluno_pei" && alunoInfo && (
         <div className="space-y-4">
           <div className="flex items-center justify-between rounded-2xl bg-[#EAF2FB] px-3.5 py-2.5">
             <div>
@@ -344,14 +450,12 @@ export function LoginForm() {
             </button>
           </div>
 
-          {/* MODO FIGURAS */}
           {alunoInfo.modo_senha === "figuras" && (
             <div className="space-y-3">
               <p className="text-center text-xs font-extrabold text-[#1F3F7A]">
                 Toque nas suas 4 figuras secretas na ordem:
               </p>
 
-              {/* 4 slots */}
               <div className="flex items-center justify-center gap-2">
                 {[0, 1, 2, 3].map((slot) => {
                   const figId = figurasSelecionadas[slot];
@@ -381,7 +485,6 @@ export function LoginForm() {
                 )}
               </div>
 
-              {/* Teclado de 8 figuras */}
               <div className="grid grid-cols-4 gap-2">
                 {FIGURAS_SENHA_ALUNO.map((fig) => (
                   <button
@@ -409,7 +512,6 @@ export function LoginForm() {
             </div>
           )}
 
-          {/* MODO PIN NUMÉRICO */}
           {alunoInfo.modo_senha === "pin" && (
             <form onSubmit={handleEntrarAluno} className="space-y-3">
               <p className="text-center text-xs font-extrabold text-[#1F3F7A]">
@@ -462,7 +564,6 @@ export function LoginForm() {
             </form>
           )}
 
-          {/* MODO SENHA TEXTO */}
           {(!alunoInfo.modo_senha || alunoInfo.modo_senha === "texto") && (
             <form onSubmit={handleEntrarAluno} className="space-y-3">
               <div className="space-y-1.5">

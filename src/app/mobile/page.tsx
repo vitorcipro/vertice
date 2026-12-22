@@ -4,6 +4,17 @@ import { createVerticeServerClient } from "@/lib/vertice-supabase-server";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
 import { ModalAceiteLgpd } from "@/components/lgpd/modal-aceite-lgpd";
 import { precisaAceitarTermoLgpd, resolverTipoTermoLgpd } from "@/lib/vertice-termos-lgpd";
+import {
+  ehGestorEscola,
+  obterTurmasPermitidasDocente,
+  filtrarAlunosVisiveisEscola,
+} from "@/lib/escola-access";
+import {
+  sanitizarAlunoParaEscola,
+  sanitizarAlunoParaProfissional,
+  sanitizarAlunoParaFamiliaOuMaster,
+  ehRegistroPrivadoFamilia,
+} from "@/lib/vertice-aluno-sanitize";
 
 const VERSAO_LGPD_ATUAL = "1.0-2026-12";
 
@@ -48,6 +59,8 @@ export default async function MobileAppPage() {
     recadosCuidadorRes,
     estrelasDiariasRes,
     trilhaDesbloqueioRes,
+    turmasPermitidasDocente,
+    peisEscolaresRes,
   ] = await Promise.all([
     supabase
       .from("perfis_usuarios")
@@ -66,7 +79,7 @@ export default async function MobileAppPage() {
       .order("numero_jogo", { ascending: true }),
     supabase
       .from("metas_plano")
-      .select("id, aluno_id, habilidade, atividade_nome, ambiente, progresso_percentual")
+      .select("id, aluno_id, habilidade, atividade_nome, ambiente, progresso_percentual, meta_semanal_familia, meta_semanal_escola, meta_semanal_aluno, duracao_sessao_min, prazo, status_badge")
       .eq("ativa", true)
       .order("codigo_numero", { ascending: true }),
     supabase
@@ -75,7 +88,7 @@ export default async function MobileAppPage() {
         "id, aluno_id, autor_nome, origem, descricao, sentimento, ocorrido_em, anexo_foto_url, anexo_audio_url"
       )
       .order("ocorrido_em", { ascending: false })
-      .limit(40),
+      .limit(60),
     supabase
       .from("atividades_bncc")
       .select(
@@ -191,6 +204,8 @@ export default async function MobileAppPage() {
       .select("*")
       .eq("ativo", true)
       .order("ordem", { ascending: true }),
+    obterTurmasPermitidasDocente(supabase, user.id),
+    supabase.from("planos_aprendizado").select("id, aluno_id, ano_letivo, periodicidade, status, objetivos_curto_prazo, objetivos_medio_prazo, objetivos_longo_prazo, diretrizes_adaptacao_curricular, validado_coordenacao_em, validado_coordenacao_nome, ciencia_familia_em, ciencia_familia_nome").order("criado_em", { ascending: false }),
   ]);
 
   if (alunosRes.error) console.error("[/mobile] Erro ao listar alunos:", alunosRes.error.message);
@@ -212,8 +227,16 @@ export default async function MobileAppPage() {
   ].includes(metaTipoMob)
     ? metaTipoMob
     : "pai";
-  const userTipo = perfil?.tipo || metaTipoMobSeguro;
+  const userTipo = String(perfil?.tipo || metaTipoMobSeguro).toLowerCase();
   const isMaster = userTipo === "master" || userTipo === "adm";
+  const isEscola = [
+    "diretor_escola",
+    "coordenador_escola",
+    "professor_aee",
+    "professor",
+    "apoio_escolar",
+  ].includes(userTipo);
+  const isProfissional = ["profissional", "profissional_apoio", "terapeuta"].includes(userTipo);
 
   const tipoTermoMobile = resolverTipoTermoLgpd(userTipo);
   if (
@@ -234,27 +257,106 @@ export default async function MobileAppPage() {
       ? "aluno"
       : userTipo === "cuidador_ate"
       ? "cuidador"
-      : ["diretor_escola", "coordenador_escola", "professor_aee", "professor", "apoio_escolar"].includes(userTipo)
+      : isEscola
       ? "professor"
-      : userTipo === "profissional" || userTipo === "profissional_apoio" || userTipo === "terapeuta"
+      : isProfissional
       ? "profissional"
       : "pai";
 
   const licProf: any = licencaProfRes.data || null;
   const isPlanoGratuitoProf = Boolean(
     !isMaster &&
-      ["profissional", "profissional_apoio", "terapeuta"].includes(userTipo) &&
+      isProfissional &&
       (!licProf || licProf.status === "equipe_gratuita")
   );
 
-  const alunosMascarados = (alunosRes.data || []).map((a) => {
-    const rawPin = (a.pin_saida_pais || "").trim();
-    const isPadrao = !rawPin || rawPin === "2026";
-    return {
-      ...a,
-      pin_saida_pais: isPadrao ? "__PADRAO__" : "__PERSONALIZADO__",
-    };
+  // =========================================================================
+  // 1. ESCOPO REAL NO SERVIDOR POR VÍNCULO (IGUAL AO WEB!)
+  // =========================================================================
+  const todosAlunos = alunosRes.data || [];
+  const vinculosIds = new Set(
+    (vinculosRes.data || []).map((v: any) => String(v.aluno_id || ""))
+  );
+
+  let alunosPermitidos: any[] = todosAlunos;
+
+  if (!isMaster) {
+    if (isEscola) {
+      if (ehGestorEscola(userTipo)) {
+        alunosPermitidos = perfil?.escola_id
+          ? todosAlunos.filter((a: any) => String(a.escola_id || "") === String(perfil.escola_id))
+          : todosAlunos.filter((a: any) => vinculosIds.has(String(a.id)));
+      } else {
+        // Professor / AEE / Apoio: SOMENTE alunos das suas turmas ativas (mesma regra do Web)
+        alunosPermitidos = filtrarAlunosVisiveisEscola(
+          todosAlunos,
+          userTipo,
+          turmasPermitidasDocente
+        );
+      }
+    } else if (isProfissional) {
+      alunosPermitidos = todosAlunos.filter(
+        (a: any) =>
+          vinculosIds.has(String(a.id)) ||
+          String(a.profissional_responsavel_id || "") === user.id ||
+          String(a.criado_por || "") === user.id
+      );
+    } else {
+      // Família / Cuidador / Aluno: somente vínculos ativos (ou criados pelo usuário)
+      alunosPermitidos = todosAlunos.filter(
+        (a: any) =>
+          vinculosIds.has(String(a.id)) || String(a.criado_por || "") === user.id
+      );
+    }
+  }
+
+  const allowedIds = new Set(alunosPermitidos.map((a: any) => String(a.id)));
+  const porAluno = (rows: any[] | null | undefined) =>
+    (rows || []).filter((r: any) => allowedIds.has(String(r.aluno_id || "")));
+
+  // Laudos liberados pela família para a escola
+  const laudosFiltradosBase = porAluno(laudosRes.data);
+  const laudosEscolaSet = new Set(
+    laudosFiltradosBase
+      .filter((l: any) => Boolean(l.compartilhar_escola))
+      .map((l: any) => String(l.aluno_id))
+  );
+
+  // =========================================================================
+  // 2. SANITIZAÇÃO SERVER-SIDE POR PAPEL (ZERO VAZAMENTO NO PAYLOAD RSC!)
+  // =========================================================================
+  const alunosSeguros = alunosPermitidos.map((a: any) => {
+    if (isMaster || (!isEscola && !isProfissional)) {
+      return sanitizarAlunoParaFamiliaOuMaster(a);
+    }
+    if (isEscola) {
+      return sanitizarAlunoParaEscola(a, {
+        modo: "mobile",
+        ehGestor: ehGestorEscola(userTipo),
+        temLaudoLiberado: laudosEscolaSet.has(String(a.id)),
+      });
+    }
+    return sanitizarAlunoParaProfissional(a);
   });
+
+  // Filtra tabelas filhas por escopo e privacidade LGPD
+  const relatosFiltrados = porAluno(relatosRes.data).filter((r: any) =>
+    isEscola ? !ehRegistroPrivadoFamilia(r) : true
+  );
+  const laudosSeguros = isEscola
+    ? laudosFiltradosBase.filter((l: any) => Boolean(l.compartilhar_escola))
+    : laudosFiltradosBase;
+
+  // Escola NUNCA recebe medicação nem relatos de medicação sem liberação explícita
+  const medicamentosSeguros = isEscola ? [] : porAluno(medAlunosRes.data);
+  const medicamentosRelatosSeguros = isEscola ? [] : porAluno(medRelatosRes.data);
+
+  // Notificações, rotinas domésticas, lembretes e recados de cuidador são privados da família
+  const notifFamiliaSeguras = isEscola || isProfissional ? [] : porAluno(notifFamRes.data);
+  const rotinasSeguras = isEscola ? [] : porAluno(rotinasFamRes.data);
+  const lembretesSeguros = isEscola || isProfissional ? [] : porAluno(lembretesPushRes.data);
+  const recadosCuidadorSeguros = isEscola || isProfissional ? [] : porAluno(recadosCuidadorRes.data);
+  const alertasSeguros = isEscola ? [] : porAluno(alertasRes.data);
 
   return (
     <MobileAppShell
@@ -270,33 +372,34 @@ export default async function MobileAppPage() {
       assinaturaFamilia={assFamRes.data || null}
       licencaProfStatus={licProf}
       faturasProf={faturasProfRes.data || []}
-      notificacoesFamilia={notifFamRes.data || []}
+      notificacoesFamilia={notifFamiliaSeguras}
       lgpdAceiteEm={perfil?.lgpd_aceite_em || null}
       lgpdVersao={perfil?.lgpd_aceite_versao || VERSAO_LGPD_ATUAL}
       criadoEmUsuario={user.created_at || perfil?.criado_em || null}
-      alunos={alunosMascarados}
-      jogosAtribuidos={jogosRes.data || []}
-      metas={metasRes.data || []}
-      relatos={relatosRes.data || []}
-      atividadesBncc={bnccRes.data || []}
+      alunos={alunosSeguros}
+      jogosAtribuidos={porAluno(jogosRes.data)}
+      metas={porAluno(metasRes.data)}
+      relatos={relatosFiltrados}
+      atividadesBncc={porAluno(bnccRes.data)}
       bibliotecaJogos={bibJogosRes.data || []}
       bibliotecaAtividades={bibAtivRes.data || []}
-      metasFamilia={metasFamRes.data || []}
+      metasFamilia={isEscola ? [] : porAluno(metasFamRes.data)}
       vinculosUsuario={vinculosRes.data || []}
-      relatoriosEspecialistas={relatoriosRes.data || []}
-      alertasCriticos={alertasRes.data || []}
-      indicacoesApoio={indicacoesRes.data || []}
-      rotinasFamiliares={rotinasFamRes.data || []}
+      relatoriosEspecialistas={porAluno(relatoriosRes.data)}
+      alertasCriticos={alertasSeguros}
+      indicacoesApoio={isEscola ? [] : porAluno(indicacoesRes.data)}
+      rotinasFamiliares={rotinasSeguras}
       microlicoes={microlicoesRes.data || []}
       microlicoesInteracoes={microIntRes.data || []}
-      medicamentosAlunos={medAlunosRes.data || []}
-      laudosAlunos={laudosRes.data || []}
-      metasAutonomia={metasAutonomiaRes.data || []}
-      medicamentosRelatos={medRelatosRes.data || []}
-      lembretesPush={lembretesPushRes.data || []}
-      recadosCuidador={recadosCuidadorRes.data || []}
-      estrelasDiarias={estrelasDiariasRes.data || []}
-      trilhaDesbloqueio={trilhaDesbloqueioRes.data || []}
+      medicamentosAlunos={medicamentosSeguros}
+      laudosAlunos={laudosSeguros}
+      metasAutonomia={porAluno(metasAutonomiaRes.data)}
+      medicamentosRelatos={medicamentosRelatosSeguros}
+      lembretesPush={lembretesSeguros}
+      recadosCuidador={recadosCuidadorSeguros}
+      estrelasDiarias={porAluno(estrelasDiariasRes.data)}
+      trilhaDesbloqueio={porAluno(trilhaDesbloqueioRes.data)}
+      peisEscolares={porAluno(peisEscolaresRes.data)}
     />
   );
 }

@@ -35,10 +35,11 @@ interface PastaEstudanteProps {
   pareceresClinicos: any[];
   laudosAutorizados: any[];
   registrosIniciais: any[];
+  moduloPeiHabilitado?: boolean;
 }
 
 export function PastaEstudanteTabs(props: PastaEstudanteProps) {
-  const { userId, perfil, aluno, estudoInicial, paeeInicial, peiInicial } = props;
+  const { userId, perfil, aluno, estudoInicial, paeeInicial, peiInicial, moduloPeiHabilitado = true } = props;
   const router = useRouter();
 
   const userTipo = perfil?.tipo || "professor";
@@ -94,6 +95,10 @@ export function PastaEstudanteTabs(props: PastaEstudanteProps) {
 
   async function alternarPrecisaPei(novoValor: boolean) {
     if (!isCoord || !aluno?.id) return;
+    if (novoValor && !moduloPeiHabilitado) {
+      alert("O Modulo Inclusao & PEI nao esta habilitado no plano desta escola. Fale com a equipe Vertice para ativar.");
+      return;
+    }
     setSalvandoPei(true);
     try {
       const supabase = createVerticeBrowserClient();
@@ -248,10 +253,10 @@ export function PastaEstudanteTabs(props: PastaEstudanteProps) {
                 }`}
               >
                 <ClipboardList className="h-4 w-4 text-indigo-700" />
-                <span>Precisa de PEI / Estudo de Caso / AEE</span>
+                <span>{moduloPeiHabilitado ? "Precisa de PEI / Estudo de Caso / AEE" : "Módulo PEI (Não habilitado no plano)"}</span>
                 <input
                   type="checkbox"
-                  disabled={salvandoPei}
+                  disabled={salvandoPei || (!precisaPei && !moduloPeiHabilitado)}
                   checked={precisaPei}
                   onChange={(e) => alternarPrecisaPei(e.target.checked)}
                   className="h-4 w-4 accent-[#1F3F7A]"

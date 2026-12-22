@@ -1,15 +1,24 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const PUBLIC_PATHS = [
+const PUBLIC_EXACT_PATHS = [
   "/",
   "/login",
   "/cadastro",
   "/recuperar-senha",
   "/redefinir-senha",
   "/convite",
+  "/portal-aluno/login",
+];
+
+const PUBLIC_PREFIX_PATHS = [
+  "/auth/",
   "/contrato-matricula",
+  "/validar-documento",
   "/anamnese",
+  "/api/",
+  "/_next",
+  "/favicon",
 ];
 
 const SCHOOL_ROLES = [
@@ -27,15 +36,9 @@ const CLINICAL_ROLES = [
 ];
 
 function isPublicPath(pathname: string): boolean {
-  if (PUBLIC_PATHS.includes(pathname)) return true;
-  if (
-    pathname.startsWith("/_next") ||
-    pathname.startsWith("/api/") ||
-    pathname.startsWith("/favicon") ||
-    pathname.includes(".")
-  ) {
-    return true;
-  }
+  if (PUBLIC_EXACT_PATHS.includes(pathname)) return true;
+  if (PUBLIC_PREFIX_PATHS.some((pref) => pathname.startsWith(pref))) return true;
+  if (pathname.includes(".")) return true;
   return false;
 }
 
@@ -55,7 +58,6 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
-  // Evita sobrecarga de auth/DB em prefetches automáticos de router do Next.js
   if (
     request.headers.get("next-router-prefetch") === "1" ||
     request.headers.get("purpose") === "prefetch"
@@ -80,7 +82,6 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  // Usa getUser() (recomendação oficial @supabase/ssr) para evitar sessão stale e warnings
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -142,23 +143,23 @@ export async function middleware(request: NextRequest) {
 
     if (pathname.startsWith("/escola") && !isSchool) {
       const dest = request.nextUrl.clone();
-      dest.pathname = isClinical ? "/profissional/dashboard" : "/mobile";
+      dest.pathname = isClinical ? "/profissional/dashboard" : "/ola";
       dest.search = "";
       return NextResponse.redirect(dest);
     }
 
     if (pathname.startsWith("/profissional") && !isClinical) {
       const dest = request.nextUrl.clone();
-      dest.pathname = isSchool ? "/escola/dashboard" : "/mobile";
+      dest.pathname = isSchool ? "/escola/dashboard" : "/ola";
       dest.search = "";
       return NextResponse.redirect(dest);
     }
 
     if (!isMaster && (pathname.startsWith("/aluno") || pathname.startsWith("/familia"))) {
-      const mobileUrl = request.nextUrl.clone();
-      mobileUrl.pathname = "/mobile";
-      mobileUrl.search = "";
-      return NextResponse.redirect(mobileUrl);
+      const olaUrl = request.nextUrl.clone();
+      olaUrl.pathname = "/ola";
+      olaUrl.search = "";
+      return NextResponse.redirect(olaUrl);
     }
   }
 

@@ -30,7 +30,7 @@ export default async function EscolaAdministracaoPage() {
       supabase.from("escolas_instituicoes").select("*").eq("id", escolaId).maybeSingle(),
       supabase
         .from("alunos")
-        .select("id, nome, ano_escolar, responsavel_1, responsavel_1_parentesco")
+        .select("id, nome, ano_escolar, responsavel_1, responsavel_1_parentesco, precisa_pei")
         .eq("arquivado", false)
         .order("nome", { ascending: true }),
       supabase

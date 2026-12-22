@@ -78,6 +78,7 @@ import { AlunoEmocoesCard } from "@/components/mobile/aluno-emocoes-card";
 import { AlunoMontanhaEstrelasCard, AlunoMontanhaTopo } from "@/components/mobile/aluno-montanha-estrelas-card";
 import { AlunoAmigoVozCard } from "@/components/mobile/aluno-amigo-voz-card";
 import { FamiliaControlesAlunoCard } from "@/components/mobile/familia-controles-aluno-card";
+import { FamiliaPeiCard } from "@/components/mobile/familia-pei-card";
 import { FamiliaPlanoMobile } from "@/components/mobile/familia-plano-mobile";
 import { ProfissionalPlanoMobile } from "@/components/mobile/profissional-plano-mobile";
 import { falarTextoPtBr } from "@/lib/vertice-speech";
@@ -99,6 +100,7 @@ interface MobileShellProps {
   recadosCuidador?: any[];
   estrelasDiarias?: any[];
   trilhaDesbloqueio?: any[];
+  peisEscolares?: any[];
   alunos: any[];
   jogosAtribuidos: any[];
   metas: any[];
@@ -392,6 +394,7 @@ export function MobileAppShell({
   recadosCuidador = [],
   estrelasDiarias = [],
   trilhaDesbloqueio = [],
+  peisEscolares = [],
   isPlanoGratuitoProf = false,
   assinaturaFamilia = null,
   lgpdAceiteEm = null,
@@ -468,6 +471,43 @@ export function MobileAppShell({
 
   // Estados Aluno (Bateria + Jogo)
   const [estrelasLocais, setEstrelasLocais] = useState<any[]>(estrelasDiarias);
+  const [retornosMetaHoje, setRetornosMetaHoje] = useState<Record<string, string>>({});
+
+  async function registrarRetornoMetaFamilia(meta: any, statusRetorno: "fizemos" | "nao_conseguimos") {
+    if (!alunoAtual?.id || !meta?.id) return;
+    setRetornosMetaHoje((prev) => ({ ...prev, [meta.id]: statusRetorno }));
+    const supabase = createVerticeBrowserClient();
+    const tituloMeta = meta.habilidade || meta.titulo || "Meta do plano";
+    const textoDesc =
+      statusRetorno === "fizemos"
+        ? "Meta concluida hoje em casa: " + tituloMeta + (meta.atividade_nome ? " (" + meta.atividade_nome + ")" : "")
+        : "Nao conseguimos realizar hoje em casa: " + tituloMeta + (meta.atividade_nome ? " (" + meta.atividade_nome + ")" : "");
+    const freq = Math.max(1, Number(meta.meta_semanal_familia || 5));
+    const passo = Math.max(10, Math.round(100 / freq));
+    const novoPct = statusRetorno === "fizemos" ? Math.min(100, Number(meta.progresso_percentual || 0) + passo) : Number(meta.progresso_percentual || 0);
+    await Promise.all([
+      supabase.from("metas_plano_retornos_familia").insert({
+        meta_id: meta.id,
+        aluno_id: alunoAtual.id,
+        usuario_id: userId || null,
+        usuario_nome: userName || "Familia",
+        status: statusRetorno,
+      }),
+      supabase.from("registros_evolucao").insert({
+        aluno_id: alunoAtual.id,
+        autor_nome: userName || "Familia",
+        origem: "familia",
+        descricao: textoDesc,
+        sentimento: statusRetorno === "fizemos" ? "positivo" : "neutro",
+        nivel_risco: "verde",
+      }),
+      statusRetorno === "fizemos"
+        ? supabase.from("metas_plano").update({ progresso_percentual: novoPct }).eq("id", meta.id)
+        : Promise.resolve(),
+    ]);
+    notify(statusRetorno === "fizemos" ? "Otimo! Registro enviado para a profissional!" : "Tudo bem, sem culpa! Avisamos a profissional para ajustar o ritmo.");
+    router.refresh();
+  }
   const [alunoOverrides, setAlunoOverrides] = useState<Record<string, any>>({});
   const [bateriaNivel, setBateriaNivel] = useState<"cheia" | "metade" | "baixa" | null>(null);
   const [bateriaFeedback, setBateriaFeedback] = useState<string | null>(null);
@@ -798,7 +838,7 @@ export function MobileAppShell({
       baixa: {
         msg: "Bateria baixa! Tudo bem fazer uma pausa tranquila ou jogar algo bem calmo.",
         log: "Bateria de energia: BAIXA (precisando de pausa e acolhimento).",
-        sentimento: "alerta",
+        sentimento: "atencao",
       },
     }[nivel];
 
@@ -878,7 +918,7 @@ export function MobileAppShell({
       autor_nome: `${userName} (Escola)`,
       origem: "escola",
       descricao: textoFinal,
-      sentimento: humor,
+      sentimento: humor === "alerta" ? "crise" : humor,
       nivel_risco: humor === "alerta" ? "laranja" : "amarelo",
       anexo_foto_url: escolaFotoUrl,
       anexo_audio_url: escolaAudioUrl,
@@ -2053,6 +2093,8 @@ export function MobileAppShell({
                   jogo={jogoAtivo}
                   alunoId={alunoAtual?.id || ""}
                   alunoNome={primeiroNomeAluno}
+                  temaVisual={alunoAtualEfetivo?.tema_visual_aluno || alunoAtual?.tema_visual_aluno}
+                  hiperfocos={alunoAtualEfetivo?.forcas_hiperfocos || alunoAtual?.forcas_hiperfocos}
                   onClose={() => setJogoAtivo(null)}
                   onCompleted={(jogoId, novasFeitas) => {
                     setJogosLocais((prev) =>
@@ -2256,6 +2298,22 @@ export function MobileAppShell({
                                 }}
                                 onNotify={notify}
                               />
+                            )}
+
+                            {metasDoAluno.length > 0 && (
+                              <section className="rounded-2xl border-2 border-[#5A94D4]/30 bg-white p-3.5 shadow-2xs space-y-2">
+                                <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#5A94D4]">
+                                  🎯 Minha Missão de Hoje
+                                </p>
+                                {metasDoAluno.slice(0, 3).map((mt: any) => (
+                                  <div key={mt.id} className="rounded-xl bg-[#EAF2FB]/65 px-3 py-2 text-xs">
+                                    <p className="font-extrabold text-[#1F3F7A]">{mt.habilidade || mt.titulo}</p>
+                                    {mt.atividade_nome && (
+                                      <p className="mt-0.5 text-[11px] text-[#1F3F7A]/80">{mt.atividade_nome}</p>
+                                    )}
+                                  </div>
+                                ))}
+                              </section>
                             )}
 
                             {/* 3. AVENTUREIRO NA MONTANHA + CALENDÁRIO + TRILHA 7 ESTRELAS (ITENS 13-17) */}
@@ -2743,7 +2801,7 @@ export function MobileAppShell({
                         <div className="flex items-center justify-between">
                           <div>
                             <p className="text-[10px] font-bold uppercase tracking-wider text-[#EAF2FB]/85">
-                              Portal da Escola • Professor / AEE
+                              Portal da Escola • {userTipo === "coordenador_escola" ? "Coordenação Pedagógica" : userTipo === "diretor_escola" ? "Direção Escolar" : userTipo === "professor_aee" ? "Professor(a) AEE" : userTipo === "apoio_escolar" ? "Apoio Escolar" : "Professor(a)"}
                             </p>
                             <h2 className="mt-0.5 text-lg font-extrabold text-white">
                               Minha Turma Vértice ({alunosLocais.length})
@@ -3901,11 +3959,31 @@ export function MobileAppShell({
                                       className="rounded-xl border border-[#5A94D4]/20 bg-[#EAF2FB]/60 p-3 text-xs"
                                     >
                                       <p className="font-extrabold text-[#1F3F7A]">{m.habilidade || m.titulo}</p>
-                                      {m.descricao && (
-                                        <p className="mt-0.5 text-[11px] text-[#1F3F7A]/80">
-                                          {m.atividade_nome || m.descricao}
+                                      {(m.atividade_nome || m.descricao) && (
+                                        <p className="mt-0.5 text-[11px] text-[#1F3F7A]/85">
+                                          <strong>Atividade:</strong> {m.atividade_nome || m.descricao}
                                         </p>
                                       )}
+                                      <p className="mt-1 text-[10px] font-bold text-[#5A94D4]">
+                                        {m.meta_semanal_familia ? String(m.meta_semanal_familia) + "x por semana em casa" : "No ritmo da família"}
+                                        {m.duracao_sessao_min ? " • " + String(m.duracao_sessao_min) + " min" : ""}
+                                      </p>
+                                      <div className="mt-2 flex gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => registrarRetornoMetaFamilia(m, "fizemos")}
+                                          className={"flex-1 cursor-pointer rounded-lg py-1.5 text-[10.5px] font-extrabold transition " + (retornosMetaHoje[m.id] === "fizemos" ? "bg-emerald-600 text-white" : "border border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50")}
+                                        >
+                                          ✓ Fizemos hoje
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => registrarRetornoMetaFamilia(m, "nao_conseguimos")}
+                                          className={"flex-1 cursor-pointer rounded-lg py-1.5 text-[10.5px] font-extrabold transition " + (retornosMetaHoje[m.id] === "nao_conseguimos" ? "bg-amber-600 text-white" : "border border-amber-300 bg-white text-amber-900 hover:bg-amber-50")}
+                                        >
+                                          Não conseguimos
+                                        </button>
+                                      </div>
                                     </div>
                                   ))
                                 )}
@@ -4017,6 +4095,9 @@ export function MobileAppShell({
                               <FamiliaControlesAlunoCard
                                 aluno={alunoAtualEfetivo}
                                 estrelasDiarias={estrelasLocais}
+                                metasAluno={metas}
+                                metasFamilia={metasFamLocais}
+                                metasAutonomia={metasAutonomia}
                                 modo="estrela"
                                 onEstrelaAlterada={(novas) => setEstrelasLocais(novas)}
                                 onAlunoAtualizado={(patch) =>
@@ -4486,6 +4567,14 @@ export function MobileAppShell({
                       
                         {paiTab === "plano" && (
                           <div className="space-y-4">
+                          {alunoAtualEfetivo && (
+                            <FamiliaPeiCard
+                              aluno={alunoAtualEfetivo}
+                              pei={(peisEscolares || []).find((p: any) => p.aluno_id === alunoAtualEfetivo.id) || null}
+                              nomeResponsavel={userName}
+                              onNotify={notify}
+                            />
+                          )}
                           {alunoAtualEfetivo && (
                               <FamiliaControlesAlunoCard
                                 aluno={alunoAtualEfetivo}

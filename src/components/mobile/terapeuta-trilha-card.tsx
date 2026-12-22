@@ -35,7 +35,7 @@ const MOTORES_JOGO = [
   { id: "memoria", label: "Jogo da Memória Visual" },
   { id: "mosaico", label: "Mosaico de Cores & Pintura" },
   { id: "gatinho", label: "Ache o Gatinho Escondido" },
-  { id: "sete_erros", label: "Desafio dos 7 Erros" },
+  { id: "sete_erros", label: "Desafio das 7 Diferenças" },
 ];
 
 const SUGESTOES_YOUTUBE = [
@@ -463,7 +463,7 @@ export function TerapeutaTrilhaCard({
               }}
               className={`w-full rounded-xl border border-slate-200 bg-white font-bold text-[#1F3F7A] ${szInput}`}
             >
-              <option value="jogo">Jogo Jogável (Memória / Mosaico / Gatinho / 7 Erros)</option>
+              <option value="jogo">Jogo Jogável (Memória / Mosaico / Gatinho / 7 Diferenças)</option>
               <option value="video_youtube">Vídeo do YouTube (Player Seguro)</option>
               <option value="oficina_familia">Oficina Sustentável / Origami em Família</option>
             </select>

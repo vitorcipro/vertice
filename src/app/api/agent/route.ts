@@ -7,7 +7,11 @@ import {
   ROLE_PROMPTS,
   type VerticeRole,
 } from "@/lib/vertice-agent-prompts";
-import { avaliarRiscoVertice, aplicarRegrasPosIa, type AvaliacaoRisco } from "@/lib/vertice-risk-matrix";
+import {
+  avaliarRiscoVertice,
+  aplicarRegrasPosIa,
+  type AvaliacaoRisco,
+} from "@/lib/vertice-risk-matrix";
 
 type PapelEfetivo =
   | "aluno"
@@ -42,7 +46,17 @@ function mapearPapelEfetivo(
   }
   if (tipo === "profissional" || tipo === "terapeuta") return "profissional";
   if (tipo === "profissional_apoio") return "profissional_apoio";
-  if (tipo === "professor") return "professor";
+  if (
+    [
+      "professor",
+      "professor_aee",
+      "coordenador_escola",
+      "diretor_escola",
+      "apoio_escolar",
+    ].includes(tipo)
+  ) {
+    return "professor";
+  }
   if (tipo === "aluno") return "aluno";
   return "pai";
 }
@@ -54,7 +68,7 @@ function promptConfigParaPapel(papel: PapelEfetivo): { label: string; prompt: st
       prompt:
         "Você apoia um(a) Profissional de Apoio da equipe multidisciplinar (fonoaudiólogo, TO, psicólogo). " +
         "Ajude com síntese técnica, estratégias complementares, registro de barreiras e sugestões de atividades. " +
-        "Lembre que a edição formal do PEI é exclusiva da Profissional Responsável. Nunca invente relatos privados da família.",
+        "Lembre que a edição formal do PEI é exclusiva da equipe escolar/responsável. Nunca invente relatos privados da família.",
     };
   }
   if (papel === "profissional") {
@@ -69,6 +83,21 @@ function normalizarBusca(str: string): string {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+}
+
+function respostaFallbackContingencia(papel: PapelEfetivo, risco: AvaliacaoRisco): string {
+  if (risco.respostaImediataFixa) return risco.respostaImediataFixa;
+
+  if (papel === "aluno") {
+    return "Oi! Estou com uma instabilidade agora, mas já guardei o que você me contou. Se estiver precisando de ajuda ou chateado(a), fale agora com um adulto de confiança que está com você!";
+  }
+  if (risco.nivel === "laranja" || risco.nivel === "amarelo") {
+    return (
+      "O assistente de IA está temporariamente instável agora, mas seu relato foi registrado com segurança e já encaminhamos um aviso para a profissional responsável acompanhar.\n\n" +
+      "Enquanto isso, priorize o acolhimento calmo e alinhe qualquer decisão sobre medicação ou terapias diretamente com o(a) médico(a) e a equipe."
+    );
+  }
+  return "O assistente de IA está temporariamente ocupado, mas sua mensagem foi salva com segurança. Tente novamente em alguns instantes.";
 }
 
 export async function GET(request: Request) {
@@ -133,7 +162,9 @@ export async function GET(request: Request) {
     const ordered = (data || []).reverse().map((m) => ({
       id: m.id,
       from: m.remetente as "user" | "ia",
-      text: String(m.conteudo || "").replace(/^\s*\[\s*N[ÍI]VEL\s+DE\s+RISCO\s+DETECTADO\s*\]\s*:\s*[A-ZÀ-Ú]+\s*/gim, "").trim(),
+      text: String(m.conteudo || "")
+        .replace(/^\s*\[\s*N[ÍI]VEL\s+DE\s+RISCO\s+DETECTADO\s*\]\s*:\s*[A-ZÀ-Ú]+\s*/gim, "")
+        .trim(),
       riskLevel: m.nivel_risco,
       createdAt: m.criado_em,
       feedback: m.id ? feedbackMap.get(m.id) || null : null,
@@ -182,14 +213,6 @@ export async function DELETE(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "GEMINI_API_KEY não configurada no ambiente." },
-        { status: 500 }
-      );
-    }
-
     const body = await request.json();
     const message = String(body?.message || body?.mensagem || "").trim();
     const studentId: string | null = body?.studentId || body?.alunoId || null;
@@ -238,26 +261,40 @@ export async function POST(request: Request) {
         .maybeSingle();
       alunoData = al as Record<string, unknown> | null;
       profDestinoId = (al?.profissional_responsavel_id as string | null) || null;
-      try {
-        const { data: medsAtivos } = await supabase
-          .from("medicamentos_aluno")
-          .select("nome_medicamento, dosagem, posologia_horarios, cuidados_alertas, medico_prescritor, crm_prescritor")
-          .eq("aluno_id", studentId)
-          .eq("ativo", true)
-          .order("criado_em", { ascending: false });
-        if (alunoData && Array.isArray(medsAtivos) && medsAtivos.length > 0) {
-          const resumoMeds = medsAtivos
-            .map((m: any) => `${m.nome_medicamento} (${m.dosagem}) — ${m.posologia_horarios}${m.cuidados_alertas ? ` | Cuidados: ${m.cuidados_alertas}` : ""}`)
-            .join("; ");
-          alunoData = { ...alunoData, medicacao_cuidados: resumoMeds };
+
+      // Carrega medicações APENAS para contextos clínicos/família (nunca para escola/aluno)
+      if (!["professor", "aluno"].includes(effectiveRole)) {
+        try {
+          const { data: medsAtivos } = await supabase
+            .from("medicamentos_aluno")
+            .select(
+              "nome_medicamento, dosagem, posologia_horarios, cuidados_alertas, medico_prescritor, crm_prescritor"
+            )
+            .eq("aluno_id", studentId)
+            .eq("ativo", true)
+            .order("criado_em", { ascending: false });
+          if (alunoData && Array.isArray(medsAtivos) && medsAtivos.length > 0) {
+            const resumoMeds = medsAtivos
+              .map(
+                (m: any) =>
+                  `${m.nome_medicamento} (${m.dosagem}) — ${m.posologia_horarios}${
+                    m.cuidados_alertas ? ` | Cuidados: ${m.cuidados_alertas}` : ""
+                  }`
+              )
+              .join("; ");
+            alunoData = { ...alunoData, medicacao_cuidados: resumoMeds };
+          }
+        } catch {
+          // tabela opcional
         }
-      } catch {
-        // tabela opcional
       }
+
       try {
         const { data: laudosAtivos } = await supabase
           .from("laudos_aluno")
-          .select("titulo, cid_codigo, diagnostico_resumo, resumo_ia, recomendacoes_pedagogicas, compartilhar_escola")
+          .select(
+            "titulo, cid_codigo, diagnostico_resumo, resumo_ia, recomendacoes_pedagogicas, compartilhar_escola"
+          )
           .eq("aluno_id", studentId)
           .eq("ativo", true)
           .order("data_emissao", { ascending: false })
@@ -268,8 +305,14 @@ export async function POST(request: Request) {
             .filter((l: any) => !isEscolaRole || l.compartilhar_escola)
             .map((l: any) =>
               isEscolaRole
-                ? `${l.titulo}: ${l.recomendacoes_pedagogicas || "Sem recomendações pedagógicas específicas."}`
-                : `${l.titulo}${l.cid_codigo ? ` (CID ${l.cid_codigo})` : ""}: ${l.diagnostico_resumo || ""} ${l.resumo_ia || ""} ${l.recomendacoes_pedagogicas ? `| Recomendações: ${l.recomendacoes_pedagogicas}` : ""}`
+                ? `${l.titulo}: ${
+                    l.recomendacoes_pedagogicas || "Sem recomendações pedagógicas específicas."
+                  }`
+                : `${l.titulo}${l.cid_codigo ? ` (CID ${l.cid_codigo})` : ""}: ${
+                    l.diagnostico_resumo || ""
+                  } ${l.resumo_ia || ""} ${
+                    l.recomendacoes_pedagogicas ? `| Recomendações: ${l.recomendacoes_pedagogicas}` : ""
+                  }`
             )
             .join(" || ");
           if (resumoLaudos) {
@@ -285,11 +328,17 @@ export async function POST(request: Request) {
       const requiresApproval =
         !["adm", "master", "profissional"].includes(effectiveRole) &&
         (riscoFinal.nivel !== "verde" ||
-          /mudar|alterar|laudo|diagn[óo]stic|rem[ée]dio|medica[çc][ãa]o|meta|plano/i.test(message));
+          /mudar|alterar|laudo|diagn[óo]stic|rem[ée]dio|medica[çc][ãa]o|meta|plano|terapia/i.test(
+            message
+          ));
 
       const summary = `[${roleConfig.label}] Perguntou: "${message.slice(0, 95)}${
         message.length > 95 ? "..." : ""
       }" | Risco: ${riscoFinal.nivel.toUpperCase()}`;
+
+      const deveCriarAlerta =
+        (riscoFinal.criarAlertaCritico || riscoFinal.nivel !== "verde") &&
+        !["master", "adm", "profissional"].includes(effectiveRole);
 
       const [insMsgs] = await Promise.all([
         supabase
@@ -325,8 +374,25 @@ export async function POST(request: Request) {
           status_aprovacao: requiresApproval ? "pendente_aprovacao" : "informativo",
           nivel_risco: riscoFinal.nivel,
         }),
-        riscoFinal.criarAlertaCritico && !["master", "adm", "profissional"].includes(effectiveRole)
+        deveCriarAlerta
           ? (async () => {
+              // Em suspeita intrafamiliar, grava direto para a profissional (sem notificação automática ao suposto agressor)
+              if (riscoFinal.sigiloFamiliar) {
+                await supabase.from("alertas_criticos_ia").insert({
+                  aluno_id: studentId,
+                  profissional_destino_id: profDestinoId,
+                  origem_usuario_id: user!.id,
+                  origem_papel: effectiveRole,
+                  origem_nome: userName,
+                  nivel_risco: riscoFinal.nivel,
+                  motivo_gatilho: riscoFinal.motivo,
+                  mensagem_usuario: message,
+                  resposta_ia: replyText,
+                  status: "pendente",
+                });
+                return;
+              }
+
               const { error: rpcErr } = await supabase.rpc("vertice_registrar_alerta_critico_ia", {
                 p_aluno_id: studentId,
                 p_origem_papel: effectiveRole,
@@ -358,10 +424,14 @@ export async function POST(request: Request) {
       return { requiresApproval, iaMessageId: iaMsgRow?.id || null };
     }
 
-    if (risco.nivel === "vermelho" && risco.respostaImediataFixa) {
-      const fixedReply = risco.respostaImediataFixa;
-      const { requiresApproval, iaMessageId } = await registrarPosResposta(fixedReply);
-
+    // Helper para responder em stream ou JSON de forma consistente
+    function entregarRespostaDireta(
+      replyText: string,
+      riscoFinal: AvaliacaoRisco,
+      requiresApproval: boolean,
+      iaMessageId: string | null,
+      fallback = false
+    ) {
       if (wantStream) {
         const encoder = new TextEncoder();
         const stream = new ReadableStream({
@@ -370,23 +440,25 @@ export async function POST(request: Request) {
               encoder.encode(
                 JSON.stringify({
                   type: "meta",
-                  riskLevel: "vermelho",
+                  riskLevel: riscoFinal.nivel,
                   roleUsed: effectiveRole,
-                  motivoRisco: risco.motivo,
+                  motivoRisco: riscoFinal.motivo,
+                  fallback,
                 }) + "\n"
               )
             );
             controller.enqueue(
-              encoder.encode(JSON.stringify({ type: "delta", text: fixedReply }) + "\n")
+              encoder.encode(JSON.stringify({ type: "delta", text: replyText }) + "\n")
             );
             controller.enqueue(
               encoder.encode(
                 JSON.stringify({
                   type: "done",
-                  reply: fixedReply,
-                  riskLevel: "vermelho",
+                  reply: replyText,
+                  riskLevel: riscoFinal.nivel,
                   requiresApproval,
                   iaMessageId,
+                  fallback,
                 }) + "\n"
               )
             );
@@ -402,25 +474,42 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json({
-        reply: fixedReply,
-        resposta: fixedReply,
-        riskLevel: "vermelho",
+        reply: replyText,
+        resposta: replyText,
+        riskLevel: riscoFinal.nivel,
         roleUsed: effectiveRole,
         requiresApproval,
         iaMessageId,
+        fallback,
       });
+    }
+
+    // Resposta imediata fixa para VERMELHO (e crise aguda do aluno): salva direto sem depender da IA!
+    if ((risco.nivel === "vermelho" || risco.nivel === "laranja") && risco.respostaImediataFixa) {
+      const fixedReply = risco.respostaImediataFixa;
+      const { requiresApproval, iaMessageId } = await registrarPosResposta(fixedReply, risco);
+      return entregarRespostaDireta(fixedReply, risco, requiresApproval, iaMessageId, false);
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      const fb = respostaFallbackContingencia(effectiveRole, risco);
+      const { requiresApproval, iaMessageId } = await registrarPosResposta(fb, risco);
+      return entregarRespostaDireta(fb, risco, requiresApproval, iaMessageId, true);
     }
 
     let contextBlock = "";
 
-    // Histórico recente + Camada 1 (Memória Viva da Criança) + Camada 3 (RAG Curado Anonimizado)
+    // Histórico limitado às últimas 48h (evita contaminação com conversas antigas sem relação)
+    const limite48hIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
     let histQuery = supabase
       .from("ia_mensagens")
       .select("remetente, conteudo")
       .eq("usuario_id", user.id)
       .eq("papel", effectiveRole)
+      .gte("criado_em", limite48hIso)
       .order("criado_em", { ascending: false })
-      .limit(8);
+      .limit(6);
     if (studentId) histQuery = histQuery.eq("aluno_id", studentId);
     else histQuery = histQuery.is("aluno_id", null);
 
@@ -453,7 +542,7 @@ export async function POST(request: Request) {
     const histRows = histRes.data || [];
     const historicoTexto =
       histRows.length > 0
-        ? "\n[HISTÓRICO RECENTE DESTA CONVERSA]\n" +
+        ? "\n[HISTÓRICO RECENTE DESTA CONVERSA (ÚLTIMAS 48H)]\n" +
           histRows
             .reverse()
             .map((h) => `${h.remetente === "user" ? "Usuário" : "Assistente"}: ${h.conteudo}`)
@@ -461,7 +550,6 @@ export async function POST(request: Request) {
           "\n"
         : "";
 
-    // Camada 1: Memória Viva SOMENTE desta criança (LGPD)
     const memRows = (memRes.data || []) as Array<{
       tipo: string;
       resumo: string;
@@ -473,13 +561,14 @@ export async function POST(request: Request) {
           memRows
             .map(
               (m) =>
-                `- (${m.tipo.toUpperCase()}${m.contagem_evidencias > 1 ? ` • ${m.contagem_evidencias}x` : ""}): ${m.resumo}`
+                `- (${m.tipo.toUpperCase()}${
+                  m.contagem_evidencias > 1 ? ` • ${m.contagem_evidencias}x` : ""
+                }): ${m.resumo}`
             )
             .join("\n") +
           "\nPriorize estratégias marcadas como FUNCIONOU ou CORRECAO_CLINICA e evite repetir o que está como NAO_FUNCIONOU.\n"
         : "";
 
-    // Camada 3: RAG Curado 100% Anonimizado (sem dado pessoal de nenhuma criança)
     const ragAll = (ragRes.data || []) as Array<{
       titulo: string;
       categoria: string;
@@ -519,12 +608,7 @@ export async function POST(request: Request) {
     const ragTexto =
       ragRelevantes.length > 0
         ? "\n[BASE DE CONHECIMENTO CURADA VÉRTICE — PADRÕES ANONIMIZADOS VALIDADOS]\n" +
-          ragRelevantes
-            .map(
-              (r) =>
-                `- **${r.titulo}**: ${r.orientacao_validada}`
-            )
-            .join("\n") +
+          ragRelevantes.map((r) => `- **${r.titulo}**: ${r.orientacao_validada}`).join("\n") +
           "\nUse estes padrões validados como referência prática quando fizerem sentido para a pergunta.\n"
         : "";
 
@@ -547,7 +631,9 @@ export async function POST(request: Request) {
         contextBlock =
           `\n[CONTEXTO PEDAGÓGICO FUNCIONAL - PROTEÇÃO ESTRUTURAL LGPD (SEM LAUDO/DIAGNÓSTICO)]\n` +
           `Aluno: ${alunoData.nome} (${alunoData.ano_escolar || "Turma"})\n` +
-          `Comunicação: ${alunoData.comunicacao_canal || "Verbal"} | Usa CAA: ${alunoData.usa_caa ? "Sim" : "Não"}\n` +
+          `Comunicação: ${alunoData.comunicacao_canal || "Verbal"} | Usa CAA: ${
+            alunoData.usa_caa ? "Sim" : "Não"
+          }\n` +
           `Perfil sensorial: ${((alunoData.perfil_sensorial as string[]) || []).join(", ")}\n` +
           `Barreiras conhecidas: ${((alunoData.barreiras_conhecidas as string[]) || []).join(", ")}\n` +
           `Forças e hiperfocos: ${((alunoData.forcas_hiperfocos as string[]) || []).join(", ")}\n` +
@@ -574,7 +660,9 @@ export async function POST(request: Request) {
         contextBlock =
           `\n[CONTEXTO FAMILIAR - PROTEÇÃO ESTRUTURAL LGPD]\n` +
           `Criança: ${alunoData.nome_preferido || alunoData.nome} (${alunoData.ano_escolar || ""})\n` +
-          `Comunicação: ${alunoData.comunicacao_canal || "Verbal"} | Usa CAA: ${alunoData.usa_caa ? "Sim" : "Não"}\n` +
+          `Comunicação: ${alunoData.comunicacao_canal || "Verbal"} | Usa CAA: ${
+            alunoData.usa_caa ? "Sim" : "Não"
+          }\n` +
           `Perfil sensorial: ${((alunoData.perfil_sensorial as string[]) || []).join(", ")}\n` +
           `Barreiras conhecidas: ${((alunoData.barreiras_conhecidas as string[]) || []).join(", ")}\n` +
           `Forças e hiperfocos: ${((alunoData.forcas_hiperfocos as string[]) || []).join(", ")}\n` +
@@ -603,7 +691,9 @@ export async function POST(request: Request) {
 
         contextBlock =
           `\n[CONTEXTO PROFISSIONAL DE APOIO - LGPD (SEM DADOS PRIVADOS FAMÍLIA)]\n` +
-          `Paciente: ${alunoData.nome} (${alunoData.ano_escolar || ""}) | Escola: ${alunoData.escola || ""}\n` +
+          `Paciente: ${alunoData.nome} (${alunoData.ano_escolar || ""}) | Escola: ${
+            alunoData.escola || ""
+          }\n` +
           `Hipótese/Condição: ${alunoData.condicao_hipotese || "Em acompanhamento"}\n` +
           `Medicação/Cuidados: ${alunoData.medicacao_cuidados || "Nenhum"}\n` +
           `Perfil sensorial: ${((alunoData.perfil_sensorial as string[]) || []).join(", ")}\n` +
@@ -613,31 +703,50 @@ export async function POST(request: Request) {
           `Pareceres especialistas: ${JSON.stringify(espRes || [])}\n` +
           `Relatos clínicos/escolares: ${JSON.stringify(relatosClinEsc || [])}\n`;
       } else {
-        const [metasRes, relatosRes, divRes, espRes] = await Promise.all([
-          supabase
-            .from("metas_plano")
-            .select(
-              "codigo_numero, habilidade, atividade_nome, progresso_percentual, status_badge, causa_onde_travou, causa_provavel_ia, causa_como_agir"
-            )
-            .eq("aluno_id", studentId)
-            .eq("ativa", true),
-          supabase
-            .from("registros_evolucao")
-            .select("numero_relato, autor_nome, origem, descricao, sentimento, ocorrido_em")
-            .eq("aluno_id", studentId)
-            .order("ocorrido_em", { ascending: false })
-            .limit(8),
-          supabase
-            .from("divergencias")
-            .select("tipo_divergencia, resumo_lado_a, resumo_lado_b, hipotese_clinica_ia, status")
-            .eq("aluno_id", studentId)
-            .in("status", ["aberta", "em_analise"]),
-          supabase
-            .from("relatorios_especialistas")
-            .select("especialista_nome, especialidade, titulo, resumo_clinico, orientacoes_sessao")
-            .eq("aluno_id", studentId)
-            .limit(5),
-        ]);
+        // COPILOTO DA PROFISSIONAL: agora lê também ALERTAS CRÍTICOS ABERTOS e LOGS DE RISCO!
+        const [metasRes, relatosRes, divRes, espRes, alertasAbertosRes, logsRiscoRes] =
+          await Promise.all([
+            supabase
+              .from("metas_plano")
+              .select(
+                "codigo_numero, habilidade, atividade_nome, progresso_percentual, status_badge, causa_onde_travou, causa_provavel_ia, causa_como_agir"
+              )
+              .eq("aluno_id", studentId)
+              .eq("ativa", true),
+            supabase
+              .from("registros_evolucao")
+              .select("numero_relato, autor_nome, origem, descricao, sentimento, ocorrido_em")
+              .eq("aluno_id", studentId)
+              .order("ocorrido_em", { ascending: false })
+              .limit(8),
+            supabase
+              .from("divergencias")
+              .select("tipo_divergencia, resumo_lado_a, resumo_lado_b, hipotese_clinica_ia, status")
+              .eq("aluno_id", studentId)
+              .in("status", ["aberta", "em_analise"]),
+            supabase
+              .from("relatorios_especialistas")
+              .select("especialista_nome, especialidade, titulo, resumo_clinico, orientacoes_sessao")
+              .eq("aluno_id", studentId)
+              .limit(5),
+            supabase
+              .from("alertas_criticos_ia")
+              .select("nivel_risco, motivo_gatilho, mensagem_usuario, origem_papel, status, criado_em")
+              .eq("aluno_id", studentId)
+              .in("status", ["pendente", "ciente"])
+              .order("criado_em", { ascending: false })
+              .limit(10),
+            supabase
+              .from("logs_interacao_ia")
+              .select("usuario_papel, nivel_risco, mensagem_usuario, criado_em")
+              .eq("aluno_id", studentId)
+              .neq("nivel_risco", "verde")
+              .order("criado_em", { ascending: false })
+              .limit(8),
+          ]);
+
+        const alertasAbertos = alertasAbertosRes.data || [];
+        const logsRisco = logsRiscoRes.data || [];
 
         contextBlock =
           `\n[PRONTUÁRIO VIVO DO ALUNO - SUPABASE]\n` +
@@ -660,28 +769,39 @@ export async function POST(request: Request) {
             status_resumo: alunoData.status_resumo,
             resumo_laudos_ia: alunoData.resumo_laudos_ia || null,
           })}\n` +
+          `[ALERTAS CRÍTICOS ABERTOS DESTA CRIANÇA — PRIORIDADE MÁXIMA (NUNCA DIGA RADAR VERDE SE HOUVER ALERTA AQUI!)]: ${JSON.stringify(
+            alertasAbertos
+          )}\n` +
+          `[LOGS RECENTES DE INTERAÇÕES COM RISCO != VERDE]: ${JSON.stringify(logsRisco)}\n` +
           `Metas ativas: ${JSON.stringify(metasRes.data || [])}\n` +
           `Últimos relatos: ${JSON.stringify(relatosRes.data || [])}\n` +
           `Divergências abertas: ${JSON.stringify(divRes.data || [])}\n` +
           `Pareceres especialistas: ${JSON.stringify(espRes.data || [])}\n`;
       }
     } else if (["adm", "master", "profissional"].includes(effectiveRole)) {
-      const [alunosRes, divRes] = await Promise.all([
+      const [alunosRes, divRes, alertasGeralRes] = await Promise.all([
         supabase
           .from("alunos")
           .select(
             "nome, via_entrada, condicao_hipotese, progresso_metas_atual, meta_principal_label, status_resumo, nivel_risco"
           )
           .eq("arquivado", false)
-        .order("nome"),
+          .order("nome"),
         supabase
           .from("divergencias")
           .select("tipo_divergencia, resumo_lado_a, resumo_lado_b, hipotese_clinica_ia, status")
           .in("status", ["aberta", "em_analise"]),
+        supabase
+          .from("alertas_criticos_ia")
+          .select("aluno_id, nivel_risco, motivo_gatilho, status, criado_em")
+          .in("status", ["pendente", "ciente"])
+          .order("criado_em", { ascending: false })
+          .limit(15),
       ]);
       contextBlock =
         `\n[VISÃO GERAL DA CARTEIRA DE ALUNOS - SUPABASE]\n` +
         `Alunos: ${JSON.stringify(alunosRes.data || [])}\n` +
+        `Alertas críticos abertos: ${JSON.stringify(alertasGeralRes.data || [])}\n` +
         `Divergências abertas: ${JSON.stringify(divRes.data || [])}\n`;
     }
 
@@ -689,16 +809,16 @@ export async function POST(request: Request) {
     const systemInstruction =
       `${CORE_KERNEL_PROMPT}\n\n${roleConfig.prompt}\n\n` +
       `Use formatação Markdown clara e concisa (parágrafos curtos, negrito apenas em pontos-chave e listas objetivas).` +
+      ` Responda diretamente à mensagem atual do usuário sem misturar assuntos de conversas antigas não relacionadas.` +
       `${diretrizRisco}${contextBlock}${memoriaVivaTexto}${ragTexto}${historicoTexto}\n[NÍVEL DE RISCO DETECTADO]: ${risco.nivel.toUpperCase()}`;
 
     const ai = new GoogleGenAI({ apiKey });
     const fastSystemInstruction =
-      `${systemInstruction}
-` +
+      `${systemInstruction}\n` +
       `Seja direto, claro e prático (máximo 2–3 parágrafos curtos ou tópicos objetivos) para responder rápido.`;
-    const modelsToTry = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"];
+    const modelsToTry = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
 
-    async function chamarComTimeout<T>(fn: (signal: AbortSignal) => Promise<T>, ms = 9000): Promise<T> {
+    async function chamarComTimeout<T>(fn: (signal: AbortSignal) => Promise<T>, ms = 10000): Promise<T> {
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), ms);
       try {
@@ -710,7 +830,6 @@ export async function POST(request: Request) {
 
     if (wantStream) {
       let activeStream: AsyncIterable<{ text?: string }> | null = null;
-      let lastErr: unknown = null;
 
       for (const modelName of modelsToTry) {
         try {
@@ -725,16 +844,19 @@ export async function POST(request: Request) {
                   temperature: 0.4,
                 },
               }),
-            9000
+            10000
           );
           break;
-        } catch (e) {
-          lastErr = e;
+        } catch {
+          // tenta próximo modelo
         }
       }
 
+      // FAIL-SAFE: mesmo se TODOS os modelos Gemini falharem, salva o relato e o alerta crítico!
       if (!activeStream) {
-        throw lastErr || new Error("Nenhum modelo Gemini disponível respondeu.");
+        const fb = respostaFallbackContingencia(effectiveRole, risco);
+        const { requiresApproval, iaMessageId } = await registrarPosResposta(fb, risco);
+        return entregarRespostaDireta(fb, risco, requiresApproval, iaMessageId, true);
       }
 
       const encoder = new TextEncoder();
@@ -764,8 +886,7 @@ export async function POST(request: Request) {
             }
 
             const rawFinalReply =
-              fullText.trim() ||
-              "Não consegui formular uma resposta agora. Tente novamente em instantes.";
+              fullText.trim() || respostaFallbackContingencia(effectiveRole, risco);
             const { riscoFinal, textoFinal, complementoExtra } = aplicarRegrasPosIa(
               message,
               rawFinalReply,
@@ -793,12 +914,26 @@ export async function POST(request: Request) {
                 }) + "\n"
               )
             );
-          } catch (err) {
-            const msgErr = normalizarMensagemErroIa(
-              err instanceof Error ? err.message : "Erro durante streaming da IA."
-            );
+          } catch {
+            // Mesmo em falha no meio do stream, garante persistência do relato e alerta!
+            const fb = fullText.trim() || respostaFallbackContingencia(effectiveRole, risco);
+            const { requiresApproval, iaMessageId } = await registrarPosResposta(fb, risco);
+            if (!fullText.trim()) {
+              controller.enqueue(
+                encoder.encode(JSON.stringify({ type: "delta", text: fb }) + "\n")
+              );
+            }
             controller.enqueue(
-              encoder.encode(JSON.stringify({ type: "error", error: msgErr }) + "\n")
+              encoder.encode(
+                JSON.stringify({
+                  type: "done",
+                  reply: fb,
+                  riskLevel: risco.nivel,
+                  requiresApproval,
+                  iaMessageId,
+                  fallback: true,
+                }) + "\n"
+              )
             );
           } finally {
             controller.close();
@@ -815,7 +950,6 @@ export async function POST(request: Request) {
     }
 
     let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
-    let lastErr: unknown = null;
 
     for (const modelName of modelsToTry) {
       try {
@@ -830,26 +964,30 @@ export async function POST(request: Request) {
                 temperature: 0.4,
               },
             }),
-          9000
+          10000
         );
         break;
-      } catch (e) {
-        lastErr = e;
+      } catch {
+        // tenta próximo modelo
       }
     }
 
+    // FAIL-SAFE: garante persistência da mensagem + alerta mesmo quando a IA está fora
     if (!response) {
-      throw lastErr || new Error("Nenhum modelo Gemini disponível respondeu.");
+      const fb = respostaFallbackContingencia(effectiveRole, risco);
+      const { requiresApproval, iaMessageId } = await registrarPosResposta(fb, risco);
+      return entregarRespostaDireta(fb, risco, requiresApproval, iaMessageId, true);
     }
 
     try {
       const um = (response as any)?.usageMetadata;
-      const tIn = Number(um?.promptTokenCount || Math.max(300, Math.round(contextBlock.length / 4)));
+      const tIn = Number(
+        um?.promptTokenCount || Math.max(300, Math.round(contextBlock.length / 4))
+      );
       const tOut = Number(um?.candidatesTokenCount || 250);
       const costUsd = (tIn / 1_000_000) * 0.3 + (tOut / 1_000_000) * 2.5;
-      const { data: uData } = await supabase.auth.getUser();
       await supabase.from("telemetria_uso_ia").insert({
-        usuario_id: uData?.user?.id || null,
+        usuario_id: user.id,
         origem: "agent_chat",
         modelo: modelsToTry[0] || "gemini-2.5-flash",
         tokens_input: tIn,
@@ -861,8 +999,7 @@ export async function POST(request: Request) {
     }
 
     const rawReply =
-      response.text?.trim() ||
-      "Não consegui formular uma resposta agora. Tente novamente em instantes.";
+      response.text?.trim() || respostaFallbackContingencia(effectiveRole, risco);
 
     const { riscoFinal, textoFinal } = aplicarRegrasPosIa(
       message,

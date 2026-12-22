@@ -12,6 +12,8 @@ import {
   GraduationCap,
   Repeat,
   Settings,
+  ClipboardCheck,
+  FileCheck2,
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { VerticeLogo } from "@/components/vertice-logo";
@@ -29,11 +31,13 @@ interface EscolaShellProps {
 
 function getPageTitle(pathname: string, isGestor: boolean): string {
   if (pathname.startsWith("/escola/estudantes/")) {
-    return "Pasta do Estudante (Estudo de Caso • PAEE • PEI)";
+    return "Pasta do Estudante";
   }
   if (pathname.startsWith("/escola/estudantes") || pathname.startsWith("/escola/equipe")) {
     return isGestor ? "Estudantes, Turmas & PEI" : "Meus Estudantes & PEI";
   }
+  if (pathname.startsWith("/escola/diario")) return isGestor ? "Acompanhamento de Diários de Classe" : "Diário de Classe (Chamada, Notas & Tarefas)";
+  if (pathname.startsWith("/escola/secretaria")) return "Secretaria Digital (Documentos & Protocolos)";
   if (pathname.startsWith("/escola/agenda")) return "Calendário Escolar & Reuniões";
   if (pathname.startsWith("/escola/administracao")) return "Administração & Financeiro da Escola";
   if (pathname.startsWith("/escola/home")) return "Assistente IA Pedagógico (DUA)";
@@ -65,6 +69,11 @@ export function EscolaShellLayout({
       badge: totalEstudantes,
     },
     {
+      href: "/escola/diario",
+      label: isGestor ? "Diários (Supervisão)" : "Diário de Classe",
+      icon: ClipboardCheck,
+    },
+    {
       href: "/escola/agenda",
       label: "Calendário & Reuniões",
       icon: Calendar,
@@ -76,6 +85,11 @@ export function EscolaShellLayout({
     },
     ...(isGestor
       ? [
+          {
+            href: "/escola/secretaria",
+            label: "Secretaria Digital",
+            icon: FileCheck2,
+          },
           {
             href: "/escola/administracao",
             label: "Administração",
@@ -163,6 +177,16 @@ export function EscolaShellLayout({
 
           {isMaster && (
             <Link
+              href="/portal-aluno"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-[11px] font-bold text-amber-200 hover:bg-white/20"
+            >
+              <GraduationCap className="h-3.5 w-3.5" />
+              Preview Portal do Aluno
+            </Link>
+          )}
+
+          {isMaster && (
+            <Link
               href="/profissional/dashboard"
               className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-[11px] font-bold text-emerald-200 hover:bg-white/20"
             >
@@ -191,17 +215,15 @@ export function EscolaShellLayout({
           }}
         >
           <div>
-            <h1 className="text-xl font-extrabold tracking-tight text-white">
+            <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-white">
               {getPageTitle(pathname, isGestor)}
             </h1>
-            <p className="text-[11px] text-emerald-100/85">
-              Parecer CNE/CP nº 50 • Decretos nº 12.686/2025 e nº 12.773/2025 • Estudo de Caso → PAEE → PEI
-            </p>
+            
           </div>
 
           <div className="hidden sm:flex items-center gap-2 rounded-xl bg-white/10 px-3.5 py-2 text-xs">
             <span className="font-bold text-emerald-200">LGPD Art. 14</span>
-            <span className="text-white/75">• Inclusão Escolar</span>
+            <span className="text-white/75">• {escolaNome || "Gestão Escolar"}</span>
           </div>
         </header>
 

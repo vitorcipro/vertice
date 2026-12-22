@@ -30,12 +30,12 @@ export default async function EscolaLayout({
   const [perfilRes, alunosRes, turmasPermitidas] = await Promise.all([
     supabase
       .from("perfis_usuarios")
-      .select("id, nome_completo, tipo, escola_nome, lgpd_aceite_versao, lgpd_aceite_em")
+      .select("id, nome_completo, tipo, escola_id, escola_nome, lgpd_aceite_versao, lgpd_aceite_em")
       .eq("id", user.id)
       .maybeSingle(),
     supabase
       .from("alunos")
-      .select("id, turma_id")
+      .select("id, turma_id, escola_id")
       .eq("arquivado", false),
     obterTurmasPermitidasDocente(supabase, user.id),
   ]);
@@ -59,8 +59,10 @@ export default async function EscolaLayout({
     );
   }
 
+  const escolaIdAtual = perfil?.escola_id || null;
+  const alunosDaEscola = escolaIdAtual ? (alunosRes.data || []).filter((a: any) => String(a.escola_id || "") === String(escolaIdAtual)) : (alunosRes.data || []);
   const alunosVisiveis = filtrarAlunosVisiveisEscola(
-    alunosRes.data || [],
+    alunosDaEscola,
     userTipo,
     turmasPermitidas
   );

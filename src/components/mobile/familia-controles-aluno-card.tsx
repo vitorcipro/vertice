@@ -17,6 +17,9 @@ import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 interface FamiliaControlesAlunoProps {
   aluno: any;
   estrelasDiarias: any[];
+  metasAluno?: any[];
+  metasFamilia?: any[];
+  metasAutonomia?: any[];
   modo?: "completo" | "estrela" | "autorizacoes";
   onEstrelaAlterada?: (novasEstrelas: any[]) => void;
   onAlunoAtualizado?: (alunoPatch: Record<string, any>) => void;
@@ -26,6 +29,9 @@ interface FamiliaControlesAlunoProps {
 export function FamiliaControlesAlunoCard({
   aluno,
   estrelasDiarias,
+  metasAluno = [],
+  metasFamilia = [],
+  metasAutonomia = [],
   modo = "completo",
   onEstrelaAlterada,
   onAlunoAtualizado,
@@ -56,10 +62,18 @@ export function FamiliaControlesAlunoCard({
   const estrelasDoAluno = estrelas.filter((e) => e.aluno_id === aluno?.id);
   const temEstrelaHoje = estrelasDoAluno.some((e) => String(e.data_estrela) === hojeIso);
   const totalEstrelas = estrelasDoAluno.length;
+  const metasAtivasPlano = (metasAluno || []).filter((m) => m.aluno_id === aluno?.id);
+  const metasAtivasFam = (metasFamilia || []).filter((m) => m.aluno_id === aluno?.id);
+  const metasAtivasAuto = (metasAutonomia || []).filter((m) => m.aluno_id === aluno?.id && m.ativa !== false);
+  const temAlgumaMeta = metasAtivasPlano.length + metasAtivasFam.length + metasAtivasAuto.length > 0;
   const faltamProx = 7 - (totalEstrelas % 7 || 0);
 
   async function alternarEstrelaHoje() {
     if (!aluno?.id) return;
+    if (!temEstrelaHoje && !temAlgumaMeta) {
+      onNotify?.("Cadastre ao menos 1 meta (da equipe ou em familia) antes de dar a Estrela do Dia.");
+      return;
+    }
     setSalvando(true);
     try {
       const supabase = createVerticeBrowserClient();
@@ -100,6 +114,17 @@ export function FamiliaControlesAlunoCard({
           const prox = [data, ...estrelas.filter((e) => e.id !== data.id)];
           setEstrelas(prox);
           onEstrelaAlterada?.(prox);
+        }
+        if (metasAtivasPlano.length > 0) {
+          await Promise.all(
+            metasAtivasPlano.map((mt) => {
+              const atual = Number(mt.progresso_percentual || 0);
+              const freq = Math.max(1, Number(mt.meta_semanal_familia || 5));
+              const passo = Math.max(10, Math.round(100 / freq));
+              const proxPct = Math.min(100, atual + passo);
+              return supabase.from("metas_plano").update({ progresso_percentual: proxPct }).eq("id", mt.id);
+            })
+          );
         }
         onNotify?.(
           `⭐ Estrela de hoje conquistada por ${primeiroNome}! Subiu 1 passo na montanha!`
@@ -167,7 +192,7 @@ export function FamiliaControlesAlunoCard({
 
           <button
             type="button"
-            disabled={salvando}
+            disabled={salvando || (!temEstrelaHoje && !temAlgumaMeta)}
             onClick={alternarEstrelaHoje}
             className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2.5 text-[11px] font-extrabold transition ${
               temEstrelaHoje
@@ -183,7 +208,7 @@ export function FamiliaControlesAlunoCard({
             ) : (
               <>
                 <Star className="h-4 w-4 fill-[#1F3F7A] text-[#1F3F7A]" />
-                Validar Metas de Hoje e Dar 1 Estrela ⭐
+                {temAlgumaMeta ? "Validar Metas de Hoje e Dar 1 Estrela ⭐" : "Cadastre ao menos 1 meta para liberar a Estrela"}
               </>
             )}
           </button>

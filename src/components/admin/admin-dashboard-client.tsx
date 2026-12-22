@@ -1317,6 +1317,15 @@ export function AdminDashboardClient({
                 CNE
               </span>
             </a>
+            <a
+              href="/admin/escolas"
+              className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25"
+            >
+              <span>🏫 Escolas &amp; Módulos</span>
+              <span className="rounded-md bg-emerald-400 px-1.5 py-0.5 text-[9px] font-extrabold text-[#1B3A36]">
+                SaaS
+              </span>
+            </a>
           </nav>
         </div>
 
@@ -1602,6 +1611,12 @@ export function AdminDashboardClient({
                   >
                     Famílias — 30d Convite / Direta ({familiasIniciais.length})
                   </button>
+                  <a
+                    href="/admin/escolas"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-50 px-4 py-1.5 text-[#1B3A36] border border-emerald-200 hover:bg-emerald-100 transition"
+                  >
+                    🏫 Escolas (Módulos &amp; Pacotes) →
+                  </a>
                 </div>
               )}
 

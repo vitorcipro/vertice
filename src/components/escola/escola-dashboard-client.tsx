@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { createVerticeBrowserClient } from "@/lib/vertice-supabase-browser";
 import { nomePapelLegivel } from "@/lib/vertice-auth-helpers";
+import { formatarNomeProprioPtBr } from "@/lib/vertice-name-format";
 import { ModalCadastrarEstudanteEscola } from "@/components/escola/modal-cadastrar-estudante-escola";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -195,9 +196,9 @@ export function EscolaDashboardClient({
             <Users className="h-3.5 w-3.5 text-[#2D6A4F]" />{" "}
             {isGestor ? "Estudantes Inclusivos" : "Meus Estudantes"}
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-[#1B3A36]">{alunos.length}</p>
+          <p className="mt-1 text-2xl font-extrabold text-[#1B3A36]">{alunos.filter((a) => a.precisa_pei).length}</p>
           <p className="mt-1 text-[11px] text-slate-500">
-            {alunos.filter((a) => !a.possui_laudo).length} sem laudo prévio (NT 04/2014)
+            de {alunos.length} matriculados ({alunos.filter((a) => !a.precisa_pei).length} ensino regular)
           </p>
         </div>
 
@@ -205,7 +206,7 @@ export function EscolaDashboardClient({
           <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-400">
             <FileSearch className="h-3.5 w-3.5 text-indigo-600" /> Estudos de Caso
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-[#1F3F7A]">{estudosCaso.length}</p>
+          <p className="mt-1 text-2xl font-extrabold text-[#1F3F7A]">{estudosCaso.filter((e) => alunos.some((a) => a.id === e.aluno_id && a.precisa_pei)).length}</p>
           <p className="mt-1 text-[11px] text-slate-500">Base pedagógica (4 olhares)</p>
         </div>
 
@@ -213,7 +214,7 @@ export function EscolaDashboardClient({
           <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-400">
             <Layers className="h-3.5 w-3.5 text-emerald-600" /> PAEE (Sala de Recursos)
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-emerald-800">{paees.length}</p>
+          <p className="mt-1 text-2xl font-extrabold text-emerald-800">{paees.filter((p) => alunos.some((a) => a.id === p.aluno_id && a.precisa_pei)).length}</p>
           <p className="mt-1 text-[11px] text-slate-500">
             {paees.filter((p) => p.necessita_apoio_escolar).length} com Apoio Escolar
           </p>
@@ -223,7 +224,7 @@ export function EscolaDashboardClient({
           <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-400">
             <ClipboardCheck className="h-3.5 w-3.5 text-amber-600" /> PEIs &amp; Adaptações
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-[#1B3A36]">{peis.length}</p>
+          <p className="mt-1 text-2xl font-extrabold text-[#1B3A36]">{peis.filter((p) => alunos.some((a) => a.id === p.aluno_id && a.precisa_pei)).length}</p>
           <p className="mt-1 text-[11px] text-slate-500">
             {bnccAguardandoCoord} atividade(s) aguardando coordenação
           </p>
@@ -240,8 +241,7 @@ export function EscolaDashboardClient({
                 : `Meus Estudantes Alocados (${alunos.length})`}
             </h3>
             <p className="text-xs text-slate-500">
-              Abra qualquer estudante para acessar Resumo Rápido, Estudo de Caso, PAEE, PEI, Atividades DUA e Rede Clínica.
-            </p>
+              Abra qualquer estudante para acessar Ficha, Boletim, Frequência, Ocorrências e, quando aplicável, o Módulo PEI / AEE.</p>
           </div>
           {isGestor && (
             <Link
@@ -294,25 +294,24 @@ export function EscolaDashboardClient({
                           </div>
                         )}
                         <div>
-                          <h4 className="text-sm font-extrabold text-[#1B3A36]">{al.nome}</h4>
+                          <h4 className="text-sm font-extrabold text-[#1B3A36]">{formatarNomeProprioPtBr(al.nome)}</h4>
                           <p className="text-[11px] text-slate-500">
-                            {al.ano_escolar || "Ensino Regular"} •{" "}
+                            {al.turma_id ? (al.ano_escolar || "Turma vinculada") : "Sem turma vinculada"} •{" "}
                             {al.condicao_hipotese || "Em acompanhamento pedagógico"}
                           </p>
                         </div>
                       </div>
                       <span
                         className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
-                          al.possui_laudo === false
-                            ? "bg-amber-100 text-amber-900"
-                            : "bg-emerald-100 text-emerald-800"
+                          al.precisa_pei ? "bg-indigo-100 text-indigo-800" : "bg-emerald-100 text-emerald-800"
                         }`}
                       >
-                        {al.possui_laudo === false ? "Sem laudo (NT 04/2014)" : "Com laudo"}
+                        {al.precisa_pei ? "Precisa de PEI" : "Ensino Regular"}
                       </span>
                     </div>
 
-                    <div className="mt-3 flex flex-wrap gap-1.5 text-[10.5px] font-bold">
+                    {al.precisa_pei ? (
+                      <div className="mt-3 flex flex-wrap gap-1.5 text-[10.5px] font-bold">
                       <span
                         className={`rounded-lg px-2.5 py-1 ${
                           est ? "bg-indigo-100 text-indigo-800" : "bg-slate-200/70 text-slate-500"
@@ -336,6 +335,18 @@ export function EscolaDashboardClient({
                         3. PEI: {pei ? `Ativo (${pei.periodicidade || "bimestral"})` : "Pendente"}
                       </span>
                     </div>
+                    ) : (
+                      <div className="mt-3 flex flex-wrap gap-1.5 text-[10.5px] font-bold">
+                        {al.ra_matricula && (
+                          <span className="rounded-lg bg-slate-200/70 px-2.5 py-1 font-mono text-slate-700">
+                            RA: {al.ra_matricula}
+                          </span>
+                        )}
+                        <span className="rounded-lg border border-emerald-200/70 bg-emerald-50 px-2.5 py-1 text-emerald-800">
+                          Pasta Escolar Regular (Ficha, Boletim &amp; Frequência)
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between border-t border-slate-200/80 pt-3 text-xs">

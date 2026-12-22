@@ -8,6 +8,7 @@ const PUBLIC_PATHS = [
   "/recuperar-senha",
   "/redefinir-senha",
   "/convite",
+  "/contrato-matricula",
   "/anamnese",
 ];
 

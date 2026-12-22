@@ -1,10 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
-import { Search, ArrowRight, ShieldCheck, Users, Layers, Lock, Plus } from "lucide-react";
+import {
+  Search,
+  ArrowRight,
+  ShieldCheck,
+  Users,
+  Layers,
+  Lock,
+  Plus,
+  TrendingUp,
+  TrendingDown,
+  Minus,
+  ClipboardList,
+  BookOpen,
+} from "lucide-react";
 import { EscolaEquipeClient } from "@/components/escola/escola-equipe-client";
+import { EscolaTurmasCapacidadePanel } from "@/components/escola/escola-turmas-capacidade-panel";
 import { ModalCadastrarEstudanteEscola } from "@/components/escola/modal-cadastrar-estudante-escola";
+import { formatarNomeProprioPtBr } from "@/lib/vertice-name-format";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface EscolaEstudantesProps {
@@ -17,12 +32,87 @@ interface EscolaEstudantesProps {
   estudosCaso: any[];
   paees: any[];
   peis: any[];
+  boletinsResumo?: any[];
+  provasResumo?: any[];
+  frequenciasResumo?: any[];
   turmasIniciais?: any[];
   disciplinasIniciais?: any[];
   alocacoesIniciais?: any[];
   membrosIniciais?: any[];
   perfisCustomIniciais?: any[];
   convitesIniciais?: any[];
+}
+
+interface MetricaEvolucao {
+  mediaAtual: number | null;
+  bimestreAtual: number | null;
+  delta: number | null;
+  qtdProvas: number;
+  freqPct: number;
+}
+
+function calcularEvolucaoAluno(
+  boletins: any[],
+  provas: any[],
+  freqs: any[]
+): MetricaEvolucao {
+  const anoAtual = new Date().getFullYear();
+  const notasAno = boletins.filter((b) => Number(b.ano_letivo) === anoAtual);
+  const baseNotas = notasAno.length > 0 ? notasAno : boletins;
+
+  const mediasPorBim: Array<{ bim: number; media: number }> = [];
+  const campos: Array<[number, string]> = [
+    [1, "nota_b1"],
+    [2, "nota_b2"],
+    [3, "nota_b3"],
+    [4, "nota_b4"],
+  ];
+
+  for (const [bim, key] of campos) {
+    const vals = baseNotas
+      .map((r) => (r[key] === null || r[key] === undefined || r[key] === "" ? null : Number(r[key])))
+      .filter((v): v is number => v !== null && !Number.isNaN(v));
+    if (vals.length > 0) {
+      const m = vals.reduce((a, b) => a + b, 0) / vals.length;
+      mediasPorBim.push({ bim, media: Math.round(m * 10) / 10 });
+    }
+  }
+
+  let mediaAtual: number | null = null;
+  let bimestreAtual: number | null = null;
+  let delta: number | null = null;
+
+  if (mediasPorBim.length >= 2) {
+    const ult = mediasPorBim[mediasPorBim.length - 1];
+    const ant = mediasPorBim[mediasPorBim.length - 2];
+    mediaAtual = ult.media;
+    bimestreAtual = ult.bim;
+    delta = Math.round((ult.media - ant.media) * 10) / 10;
+  } else if (mediasPorBim.length === 1) {
+    mediaAtual = mediasPorBim[0].media;
+    bimestreAtual = mediasPorBim[0].bim;
+  } else if (provas.length > 0) {
+    // Fallback: usa notas das provas aplicadas se boletim ainda nao foi consolidado
+    const notasPrv = provas
+      .map((p) => (p.nota === null || p.nota === undefined || p.nota === "" ? null : Number(p.nota)))
+      .filter((v): v is number => v !== null && !Number.isNaN(v));
+    if (notasPrv.length > 0) {
+      mediaAtual = Math.round((notasPrv.reduce((a, b) => a + b, 0) / notasPrv.length) * 10) / 10;
+    }
+  }
+
+  const totalFaltas = freqs
+    .filter((f) => f.tipo === "falta")
+    .reduce((acc, cur) => acc + Number(cur.aulas_perdidas || 1), 0);
+  const freqPct = Math.max(0, Math.min(100, Math.round(((200 - totalFaltas) / 200) * 1000) / 10));
+
+  return {
+    mediaAtual,
+    bimestreAtual,
+    delta,
+    qtdProvas: provas.length,
+    freqPct,
+  };
 }
 
 export function EscolaEstudantesClient({
@@ -35,6 +125,9 @@ export function EscolaEstudantesClient({
   estudosCaso,
   paees,
   peis,
+  boletinsResumo = [],
+  provasResumo = [],
+  frequenciasResumo = [],
   turmasIniciais = [],
   disciplinasIniciais = [],
   alocacoesIniciais = [],
@@ -47,25 +140,79 @@ export function EscolaEstudantesClient({
   );
   const [modalNovoEstudante, setModalNovoEstudante] = useState(false);
   const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState<"todos" | "sem_laudo" | "com_laudo" | "pei_pendente">("todos");
+  const [filtro, setFiltro] = useState<"todos" | "precisa_pei" | "regular" | "sem_turma">("todos");
 
-  const estudoMap = new Map(estudosCaso.map((e) => [e.aluno_id, e]));
-  const paeeMap = new Map(paees.map((p) => [p.aluno_id, p]));
-  const peiMap = new Map(peis.map((p) => [p.aluno_id, p]));
+  const turmaMap = useMemo(
+    () => new Map((turmasIniciais || []).map((t) => [String(t.id), t])),
+    [turmasIniciais]
+  );
+
+  const peiSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const al of alunos) {
+      if (al.precisa_pei === true) s.add(al.id);
+    }
+    for (const p of peis || []) {
+      if (p?.aluno_id) {
+        const alObj = alunos.find((a) => a.id === p.aluno_id);
+        if (alObj && typeof alObj.precisa_pei !== "boolean") s.add(p.aluno_id);
+      }
+    }
+    return s;
+  }, [alunos, peis]);
+
+  const metricasPorAluno = useMemo(() => {
+    const map = new Map<string, MetricaEvolucao>();
+    for (const al of alunos) {
+      map.set(
+        al.id,
+        calcularEvolucaoAluno(
+          boletinsResumo.filter((b) => b.aluno_id === al.id),
+          provasResumo.filter((p) => p.aluno_id === al.id),
+          frequenciasResumo.filter((f) => f.aluno_id === al.id)
+        )
+      );
+    }
+    return map;
+  }, [alunos, boletinsResumo, provasResumo, frequenciasResumo]);
+
+  function resolverTurmaLabel(al: any): { texto: string; semTurma: boolean } {
+    if (al.turma_id) {
+      const t = turmaMap.get(String(al.turma_id));
+      if (t) {
+        return {
+          texto: `${t.nome}${t.turno ? ` (${t.turno})` : ""}`,
+          semTurma: false,
+        };
+      }
+      if (al.ano_escolar) return { texto: al.ano_escolar, semTurma: false };
+    }
+    return { texto: "Sem turma vinculada", semTurma: true };
+  }
+
+  const totalPei = alunos.filter((al) => peiSet.has(al.id)).length;
+  const totalRegular = alunos.length - totalPei;
+  const totalSemTurma = alunos.filter((al) => !al.turma_id).length;
 
   const filtrados = alunos.filter((al) => {
     const q = busca.trim().toLowerCase();
+    const turmaInfo = resolverTurmaLabel(al);
+    const nomeFmt = formatarNomeProprioPtBr(al.nome);
     const okQ =
       !q ||
-      String(al.nome || "").toLowerCase().includes(q) ||
-      String(al.ano_escolar || "").toLowerCase().includes(q) ||
-      String(al.condicao_hipotese || "").toLowerCase().includes(q);
+      nomeFmt.toLowerCase().includes(q) ||
+      String(al.ra_matricula || "").toLowerCase().includes(q) ||
+      turmaInfo.texto.toLowerCase().includes(q);
     if (!okQ) return false;
-    if (filtro === "sem_laudo") return al.possui_laudo === false;
-    if (filtro === "com_laudo") return al.possui_laudo !== false;
-    if (filtro === "pei_pendente") return !peiMap.has(al.id);
+    if (filtro === "precisa_pei") return peiSet.has(al.id);
+    if (filtro === "regular") return !peiSet.has(al.id);
+    if (filtro === "sem_turma") return !al.turma_id;
     return true;
   });
+
+  // Mantem referencia aos mapas legados caso usados em extensoes futuras sem gerar warning
+  void estudosCaso;
+  void paees;
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-5 text-xs">
@@ -82,7 +229,7 @@ export function EscolaEstudantesClient({
             }`}
           >
             <Users className="h-3.5 w-3.5 text-[#2D6A4F]" />
-            1. Estudantes &amp; PEI ({alunos.length})
+            1. Estudantes ({alunos.length})
           </button>
 
           <button
@@ -146,7 +293,7 @@ export function EscolaEstudantesClient({
         </div>
       )}
 
-      {/* ABA 1: ESTUDANTES & PEI */}
+      {/* ABA 1: ESTUDANTES (VISÃO ESCOLAR UNIFICADA) */}
       {abaPrincipal === "estudantes" && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -155,7 +302,7 @@ export function EscolaEstudantesClient({
               <input
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
-                placeholder="Buscar estudante, turma ou perfil..."
+                placeholder="Buscar por nome, RA ou turma..."
                 className="w-72 rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs"
               />
             </div>
@@ -163,9 +310,11 @@ export function EscolaEstudantesClient({
             <div className="flex flex-wrap gap-1.5 text-xs">
               {[
                 { id: "todos", label: `Todos (${alunos.length})` },
-                { id: "sem_laudo", label: "Sem Laudo (NT 04/2014)" },
-                { id: "com_laudo", label: "Com Laudo" },
-                { id: "pei_pendente", label: "PEI Pendente" },
+                { id: "precisa_pei", label: `Precisa de PEI (${totalPei})` },
+                { id: "regular", label: `Ensino Regular (${totalRegular})` },
+                ...(totalSemTurma > 0
+                  ? [{ id: "sem_turma", label: `Sem Turma (${totalSemTurma})` }]
+                  : []),
               ].map((f) => (
                 <button
                   key={f.id}
@@ -188,17 +337,16 @@ export function EscolaEstudantesClient({
               <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Estudante / Turma</th>
-                  <th className="px-4 py-3">Laudo (NT 04/2014)</th>
-                  <th className="px-4 py-3">1. Estudo de Caso</th>
-                  <th className="px-4 py-3">2. PAEE (AEE)</th>
-                  <th className="px-4 py-3">3. PEI</th>
+                  <th className="px-4 py-3">Acompanhamento</th>
+                  <th className="px-4 py-3">Evolução Escolar (Notas / Bimestre)</th>
+                  <th className="px-4 py-3">Atividades &amp; Frequência</th>
                   <th className="px-4 py-3 text-right">Pasta</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtrados.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
                       {isGestor
                         ? "Nenhum estudante encontrado neste filtro."
                         : "Nenhum estudante alocado às suas turmas neste filtro."}
@@ -206,9 +354,17 @@ export function EscolaEstudantesClient({
                   </tr>
                 ) : (
                   filtrados.map((al) => {
-                    const est = estudoMap.get(al.id);
-                    const paee = paeeMap.get(al.id);
-                    const pei = peiMap.get(al.id);
+                    const nomeFmt = formatarNomeProprioPtBr(al.nome);
+                    const precisaPei = peiSet.has(al.id);
+                    const turmaInfo = resolverTurmaLabel(al);
+                    const metrica = metricasPorAluno.get(al.id) || {
+                      mediaAtual: null,
+                      bimestreAtual: null,
+                      delta: null,
+                      qtdProvas: 0,
+                      freqPct: 100,
+                    };
+
                     return (
                       <tr key={al.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3">
@@ -216,44 +372,117 @@ export function EscolaEstudantesClient({
                             {al.foto_url ? (
                               <img
                                 src={al.foto_url}
-                                alt={al.nome}
-                                className="h-8 w-8 shrink-0 rounded-full border border-emerald-200 object-cover"
+                                alt={nomeFmt}
+                                className="h-9 w-9 shrink-0 rounded-full border border-emerald-200 object-cover"
                               />
                             ) : (
-                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[11px] font-extrabold text-[#1B3A36]">
-                                {String(al.nome || "A").slice(0, 2).toUpperCase()}
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[11px] font-extrabold text-[#1B3A36]">
+                                {nomeFmt.slice(0, 2).toUpperCase()}
                               </div>
                             )}
                             <div>
-                              <p className="font-extrabold text-[#1B3A36]">{al.nome}</p>
-                              <p className="text-[11px] text-slate-500">
-                                {al.ano_escolar || "Ensino Regular"} •{" "}
-                                {al.condicao_hipotese || "Acompanhamento"}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="font-extrabold text-[#1B3A36]">{nomeFmt}</p>
+                                {al.ra_matricula && (
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                                    {al.ra_matricula}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                {turmaInfo.semTurma ? (
+                                  <span className="font-semibold text-amber-700">
+                                    Sem turma vinculada
+                                  </span>
+                                ) : (
+                                  <span className="font-semibold text-slate-600">
+                                    {turmaInfo.texto}
+                                  </span>
+                                )}
                               </p>
                             </div>
                           </div>
                         </td>
+
+                        {/* Acompanhamento: Precisa de PEI ou Ensino Regular */}
                         <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
-                              al.possui_laudo === false
-                                ? "bg-amber-100 text-amber-900"
-                                : "bg-emerald-100 text-emerald-800"
-                            }`}
-                          >
-                            <ShieldCheck className="h-3 w-3" />
-                            {al.possui_laudo === false ? "Sem laudo" : "Com laudo"}
-                          </span>
+                          {precisaPei ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10.5px] font-extrabold text-[#1F3F7A]">
+                              <ClipboardList className="h-3 w-3 text-indigo-700" />
+                              Precisa de PEI
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10.5px] font-extrabold text-emerald-800">
+                              <BookOpen className="h-3 w-3 text-emerald-700" />
+                              Ensino Regular
+                            </span>
+                          )}
                         </td>
-                        <td className="px-4 py-3 font-bold text-indigo-800">
-                          {est ? (est.status === "concluido" ? "Concluído" : "Em elaboração") : "—"}
+
+                        {/* Evolução Escolar (Notas comparadas ao bimestre anterior) */}
+                        <td className="px-4 py-3">
+                          {metrica.mediaAtual === null ? (
+                            <span className="text-[11px] text-slate-400">
+                              Aguardando notas do bimestre
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold ${
+                                  metrica.mediaAtual >= 6
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-rose-100 text-rose-800"
+                                }`}
+                              >
+                                Média {metrica.mediaAtual.toFixed(1)}
+                              </span>
+
+                              {metrica.delta !== null ? (
+                                metrica.delta > 0 ? (
+                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700">
+                                    <TrendingUp className="h-3 w-3" />+{metrica.delta.toFixed(1)} vs.{" "}
+                                    {(metrica.bimestreAtual || 2) - 1}º bim.
+                                  </span>
+                                ) : metrica.delta < 0 ? (
+                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-50 px-2 py-0.5 text-[10.5px] font-extrabold text-rose-700">
+                                    <TrendingDown className="h-3 w-3" />
+                                    {metrica.delta.toFixed(1)} vs. {(metrica.bimestreAtual || 2) - 1}º bim.
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-600">
+                                    <Minus className="h-3 w-3" /> Estável vs.{" "}
+                                    {(metrica.bimestreAtual || 2) - 1}º bim.
+                                  </span>
+                                )
+                              ) : (
+                                <span className="text-[10.5px] text-slate-500">
+                                  {metrica.bimestreAtual
+                                    ? `${metrica.bimestreAtual}º bimestre`
+                                    : "Base de avaliações"}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
-                        <td className="px-4 py-3 font-bold text-emerald-800">
-                          {paee ? "Ativo" : "—"}
+
+                        {/* Atividades & Frequência */}
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                            <span className="font-bold text-slate-700">
+                              {metrica.qtdProvas}{" "}
+                              {metrica.qtdProvas === 1 ? "atividade" : "atividades"}
+                            </span>
+                            <span className="text-slate-300">•</span>
+                            <span
+                              className={`font-extrabold ${
+                                metrica.freqPct >= 75 ? "text-emerald-700" : "text-rose-700"
+                              }`}
+                            >
+                              {metrica.freqPct}% freq.
+                            </span>
+                          </div>
                         </td>
-                        <td className="px-4 py-3 font-bold text-[#1F3F7A]">
-                          {pei ? `Ativo (${pei.periodicidade || "bimestral"})` : "—"}
-                        </td>
+
                         <td className="px-4 py-3 text-right">
                           <Link
                             href={`/escola/estudantes/${al.id}`}
@@ -274,7 +503,14 @@ export function EscolaEstudantesClient({
 
       {/* ABA 2: TURMAS & ALOCAÇÃO (EXCLUSIVA DIRETOR / COORDENADOR) */}
       {isGestor && abaPrincipal === "turmas" && (
-        <EscolaEquipeClient
+        <div className="space-y-5">
+          <EscolaTurmasCapacidadePanel
+            escolaId={perfil?.escola_id || "22222222-2222-2222-2222-222222222201"}
+            alunos={alunos}
+            turmasIniciais={turmasIniciais}
+            podeGerir={isGestor}
+          />
+          <EscolaEquipeClient
           userId={userId}
           perfil={perfil}
           alunos={alunos}
@@ -285,7 +521,8 @@ export function EscolaEstudantesClient({
           membrosIniciais={membrosIniciais}
           perfisCustomIniciais={perfisCustomIniciais}
           abaForcada="turmas"
-        />
+          />
+        </div>
       )}
 
       {/* ABA 3: EQUIPE, PERFIS & CONVITES (EXCLUSIVA DIRETOR / COORDENADOR) */}
@@ -303,7 +540,7 @@ export function EscolaEstudantesClient({
           abaForcada="convites"
         />
       )}
-    
+
       <ModalCadastrarEstudanteEscola
         open={modalNovoEstudante}
         onClose={() => setModalNovoEstudante(false)}

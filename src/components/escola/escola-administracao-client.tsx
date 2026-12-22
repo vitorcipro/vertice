@@ -404,7 +404,7 @@ export function EscolaAdministracaoClient({
               }`}
             >
               <Receipt className="h-3.5 w-3.5" />
-              Cobrança Vértice → Escola
+              Seu Plano Vértice
             </button>
             <button
               type="button"
@@ -416,7 +416,7 @@ export function EscolaAdministracaoClient({
               }`}
             >
               <Wallet className="h-3.5 w-3.5" />
-              Cobrança Escola → Famílias ({cobrancasFam.length})
+              Mensalidades e Alunos ({cobrancasFam.length})
             </button>
           </div>
 

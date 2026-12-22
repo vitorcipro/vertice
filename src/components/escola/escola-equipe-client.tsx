@@ -244,6 +244,14 @@ export function EscolaEquipeClient({
   async function mudarTurmaAluno(alunoId: string, novaTurmaId: string) {
     if (!podeGerir) return;
     const turmaObj = turmas.find((t) => t.id === novaTurmaId);
+    if (turmaObj) {
+      const capMax = Number(turmaObj.capacidade_maxima || 32);
+      const ocupacaoAtual = alunosLocais.filter((a) => a.turma_id === novaTurmaId && a.id !== alunoId).length;
+      if (ocupacaoAtual >= capMax) {
+        const confirmar = window.confirm("A turma " + turmaObj.nome + " ja atingiu o limite de " + capMax + " estudantes (" + ocupacaoAtual + "/" + capMax + "). Deseja mover mesmo assim ou prefere cancelar e usar a Alocacao Automatica para abrir a proxima letra?");
+        if (!confirmar) return;
+      }
+    }
     setAlunosLocais((prev) =>
       prev.map((a) =>
         a.id === alunoId

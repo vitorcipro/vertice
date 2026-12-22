@@ -24,7 +24,7 @@ export default async function EscolaDashboardPage() {
       supabase
         .from("alunos")
         .select(
-          "id, nome, ano_escolar, turma_id, escola, condicao_hipotese, possui_laudo, progresso_metas_atual, responsavel_1, responsavel_1_parentesco, foto_url"
+          "id, nome, ano_escolar, turma_id, escola, condicao_hipotese, possui_laudo, progresso_metas_atual, responsavel_1, responsavel_1_parentesco, foto_url, ra_matricula, precisa_pei"
         )
         .eq("arquivado", false)
         .order("nome", { ascending: true }),
